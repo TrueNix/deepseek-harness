@@ -63,4 +63,5 @@ writeFileSync(channelFile, metadata)
 console.log(`version=${version}`)
 console.log(`appimage=${appImage}`)
 console.log(`yml=${channelFile}`)
-console.log(`desktop channel: ${name} ${size} bytes -> ${channelFile}`)
+// Keep the human-readable summary off GITHUB_OUTPUT, which only accepts key=value lines.
+console.error(`desktop channel: ${name} ${size} bytes -> ${channelFile}`)
