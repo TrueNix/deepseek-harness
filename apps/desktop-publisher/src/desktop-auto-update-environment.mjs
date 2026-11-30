@@ -33,7 +33,7 @@ const UPDATE_ENVIRONMENTS = {
   },
 }
 
-const UPDATE_TARGETS = new Set(['mac-arm64', 'mac-x64', 'win-x64'])
+const UPDATE_TARGETS = new Set(['mac-arm64', 'mac-x64', 'win-x64', 'linux-x64', 'linux-arm64'])
 
 /**
  * Name the fixed installer object shared by uploading and cache refresh.
@@ -42,6 +42,9 @@ const UPDATE_TARGETS = new Set(['mac-arm64', 'mac-x64', 'win-x64'])
  */
 export function desktopLatestInstallerFilename(target) {
   if (!UPDATE_TARGETS.has(target)) throw new Error(`desktop upload: unsupported target ${target}`)
+  if (target === 'linux-x64' || target === 'linux-arm64') {
+    return `dsh-latest-linux-${target === 'linux-arm64' ? 'arm64' : 'x64'}.AppImage`
+  }
   const windows = target === 'win-x64'
   return `dsh-latest-${windows ? 'windows' : 'macos'}-${target === 'mac-arm64' ? 'arm64' : 'x64'}.${windows ? 'exe' : 'dmg'}`
 }
@@ -106,11 +109,11 @@ export function desktopUpdateMetadataFilename(version, platform, channel = 'stab
   if (valid(version) === null) {
     throw new Error(`desktop auto-update: invalid Desktop version ${JSON.stringify(version)}`)
   }
-  if (platform !== 'darwin' && platform !== 'win32') {
+  if (platform !== 'darwin' && platform !== 'win32' && platform !== 'linux') {
     throw new Error(`desktop auto-update: unsupported metadata platform ${platform}`)
   }
   resolveDesktopUpdateChannel({ DSH_DESKTOP_UPDATE_CHANNEL: channel })
-  return `${channel}${platform === 'darwin' ? '-mac' : ''}.yml`
+  return `${channel}${platform === 'darwin' ? '-mac' : platform === 'linux' ? '-linux' : ''}.yml`
 }
 
 /**
@@ -208,4 +211,37 @@ export function resolveDesktopUploadConfig(env, platform, arch) {
     secretIdEnvName: deployment.secretIdEnvName,
     secretKeyEnvName: deployment.secretKeyEnvName,
   }
+}
+
+/** Environment variable that overrides the update feed base URL (e.g. a GitHub Releases download alias). */
+export const DESKTOP_UPDATE_FEED_URL_ENV = 'DSH_DESKTOP_UPDATE_FEED_URL'
+
+/**
+ * Resolve an operator-supplied update feed base URL, or undefined when absent.
+ *
+ * The URL must be absolute HTTPS and end in `/`; the updater appends the
+ * channel metadata filename (e.g. `stable-linux.yml`) and resolves artifact
+ * paths against it, so the base must serve flat files. GitHub Releases
+ * satisfies this through the `releases/latest/download/` alias.
+ * @param {NodeJS.ProcessEnv} env - Packaging environment.
+ * @returns {string | undefined} Feed base URL ending in `/`, or undefined.
+ */
+export function resolveDesktopUpdateFeedUrl(env) {
+  const value = env[DESKTOP_UPDATE_FEED_URL_ENV]?.trim()
+  if (value === undefined || value === '') return undefined
+  let parsed
+  try {
+    parsed = new URL(value)
+  } catch {
+    throw new Error(`desktop auto-update: ${DESKTOP_UPDATE_FEED_URL_ENV} must be an absolute HTTPS URL`)
+  }
+  if (parsed.protocol !== 'https:'
+    || parsed.username !== ''
+    || parsed.password !== ''
+    || parsed.search !== ''
+    || parsed.hash !== ''
+    || !parsed.pathname.endsWith('/')) {
+    throw new Error(`desktop auto-update: ${DESKTOP_UPDATE_FEED_URL_ENV} must be an absolute HTTPS URL ending in / without credentials, query, or fragment`)
+  }
+  return parsed.href
 }

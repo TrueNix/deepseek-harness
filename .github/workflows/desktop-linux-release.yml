@@ -1,0 +1,84 @@
+name: Desktop Linux Release (AppImage)
+
+# Builds the unsigned Linux x64 AppImage with a GitHub-hosted update channel:
+# the packaged app reads its feed from
+# https://github.com/TrueNix/deepseek-harness/releases/latest/download/,
+# so every new release published by this workflow updates installed copies.
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      build_version:
+        description: 'Build version, must extend the product version (e.g. 0.2.3-alpha.3.20261201.1); empty = product version'
+        type: string
+        default: ''
+        required: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: linux-desktop-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - name: Install locked dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Package unsigned Linux AppImage
+        env:
+          DSH_DESKTOP_UNSIGNED: '1'
+          DSH_DESKTOP_UPDATE_CHANNEL: stable
+          DSH_DESKTOP_UPDATE_FEED_URL: https://github.com/TrueNix/deepseek-harness/releases/latest/download/
+          DSH_TELEMETRY_DISABLED: '1'
+        run: >-
+          pnpm run package:desktop:linux:x64:unsigned
+          ${{ inputs.build_version != '' && format('--build-version {0}', inputs.build_version) || '' }}
+      - name: Verify embedded update feed
+        env:
+          FEED_URL: https://github.com/TrueNix/deepseek-harness/releases/latest/download/
+        run: |
+          set -euo pipefail
+          APPIMAGE=$(find apps/desktop/.desktop-build -name '*.AppImage' | head -1)
+          echo "AppImage: $APPIMAGE"
+          cd "$(dirname "$APPIMAGE")" && "./$(basename "$APPIMAGE")" --appimage-extract >/dev/null
+          grep -q "url: $FEED_URL" squashfs-root/resources/app-update.yml \
+            || { echo "app-update.yml missing feed URL"; grep -A 3 provider squashfs-root/resources/app-update.yml || true; exit 1; }
+          echo "Embedded app-update.yml:"
+          cat squashfs-root/resources/app-update.yml
+      - name: Generate channel metadata
+        id: channel
+        run: node apps/desktop/scripts/generate-linux-channel-yml.mjs >> "$GITHUB_OUTPUT"
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          VERSION="${{ steps.channel.outputs.version }}"
+          APPIMAGE="${{ steps.channel.outputs.appimage }}"
+          YML="${{ steps.channel.outputs.yml }}"
+          NOTES="Unsigned Linux AppImage with GitHub update channel (stable feed). Community port based on deepseek-ai/deepseek-harness discussion #14097."
+          gh release create "v$VERSION" "$APPIMAGE" "$YML" \
+            --repo TrueNix/deepseek-harness \
+            --title "DeepSeek Harness Linux $VERSION" \
+            --notes "$NOTES" \
+            || gh release upload "v$VERSION" "$APPIMAGE" "$YML" \
+              --repo TrueNix/deepseek-harness --clobber
+          echo "Release: https://github.com/TrueNix/deepseek-harness/releases/tag/v$VERSION"
+      - name: Verify channel feed over HTTP
+        env:
+          FEED_BASE: https://github.com/TrueNix/deepseek-harness/releases/latest/download/
+        run: |
+          set -euo pipefail
+          curl -fsSL "$FEED_BASE/stable-linux.yml"
