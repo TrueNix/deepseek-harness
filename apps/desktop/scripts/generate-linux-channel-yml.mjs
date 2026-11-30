@@ -28,13 +28,13 @@ function collect(directory, output) {
 
 /** Parse the build version out of the artifact filename. */
 function artifactVersion(filename) {
-  const match = /^deepseek-harness-(.+)-linux-x64-unsigned\.AppImage$/u.exec(filename)
+  const match = /^deepseek-harness-(.+)-linux-x86_64-unsigned\.AppImage$/u.exec(filename)
   if (match === null) throw new Error(`desktop channel: cannot parse version from ${filename}`)
   return match[1]
 }
 
 const appImages = collect(BUILD_ROOT, [])
-  .filter(path => /^deepseek-harness-.+-linux-x64-unsigned\.AppImage$/u.test(basename(path)))
+  .filter(path => /^deepseek-harness-.+-linux-x86_64-unsigned\.AppImage$/u.test(basename(path)))
   .sort((left, right) => statSync(right).mtimeMs - statSync(left).mtimeMs)
 if (appImages.length === 0) throw new Error('desktop channel: no packaged AppImage found under .desktop-build')
 
