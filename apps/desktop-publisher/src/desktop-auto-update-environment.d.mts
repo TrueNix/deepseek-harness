@@ -120,3 +120,14 @@ export function resolveDesktopUpdateChannel(env: NodeJS.ProcessEnv): 'nightly' |
  * @returns Trimmed setting value.
  */
 export function requiredEnvironmentValue(env: NodeJS.ProcessEnv, name: string): string
+
+/** Environment variable that overrides the update feed base URL (e.g. a GitHub Releases download alias). */
+export const DESKTOP_UPDATE_FEED_URL_ENV: 'DSH_DESKTOP_UPDATE_FEED_URL'
+
+/**
+ * Resolve an operator-supplied update feed base URL, or undefined when absent.
+ * @param env - Packaging environment.
+ * @returns Feed base URL ending in `/`, or undefined.
+ * @throws When the value is not an absolute HTTPS URL ending in `/` without credentials, query, or fragment.
+ */
+export function resolveDesktopUpdateFeedUrl(env: NodeJS.ProcessEnv): string | undefined
