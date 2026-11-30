@@ -6,6 +6,7 @@ import {
   resolveDesktopAutoUpdateConfig,
   resolveDesktopAutoUpdateEnvironment,
   resolveDesktopAutoUpdateTarget,
+  resolveDesktopUpdateFeedUrl,
   resolveDesktopUploadConfig,
 } from '@deepseek-ai/dsh-desktop-publisher/desktop-auto-update-environment.mjs'
 
@@ -110,8 +111,9 @@ describe('desktop auto-update environment', () => {
     expect(() => resolveDesktopAutoUpdateEnvironment({
       DSH_DESKTOP_AUTO_UPDATE_ENV: 'staging',
     })).toThrow(/test.*production/u)
-    expect(() => resolveDesktopAutoUpdateTarget('linux', 'x64')).toThrow(/unsupported target/u)
-    expect(() => desktopBuildRecordFilename('linux-x64' as 'mac-arm64')).toThrow(/unsupported target/u)
+    expect(() => resolveDesktopAutoUpdateTarget('freebsd', 'x64')).toThrow(/unsupported target/u)
+    expect(() => desktopBuildRecordFilename('freebsd-x64' as 'mac-arm64')).toThrow(/unsupported target/u)
+    expect(resolveDesktopAutoUpdateTarget('linux', 'x64')).toBe('linux-x64')
   })
 
   it('uses stable metadata by default and nightly metadata when explicitly selected', () => {
@@ -120,6 +122,8 @@ describe('desktop auto-update environment', () => {
     expect(desktopUpdateMetadataFilename('1.2.3-beta.2', 'win32')).toBe('stable.yml')
     expect(desktopUpdateMetadataFilename('1.2.3', 'darwin', 'nightly')).toBe('nightly-mac.yml')
     expect(desktopUpdateMetadataFilename('1.2.3-beta.2', 'win32', 'nightly')).toBe('nightly.yml')
+    expect(desktopUpdateMetadataFilename('1.2.3', 'linux')).toBe('stable-linux.yml')
+    expect(desktopUpdateMetadataFilename('1.2.3-beta.2', 'linux', 'nightly')).toBe('nightly-linux.yml')
     expect(resolveDesktopAutoUpdateConfig({
       DSH_DESKTOP_AUTO_UPDATE_ENV: 'production',
       DSH_DESKTOP_UPDATE_CHANNEL: 'nightly',
@@ -128,7 +132,20 @@ describe('desktop auto-update environment', () => {
       binaryKeyPrefix: 'dsh-desk/bin/win-x64',
     })
     expect(() => desktopUpdateMetadataFilename('not-semver', 'darwin')).toThrow(/invalid Desktop version/u)
-    expect(() => desktopUpdateMetadataFilename('1.2.3', 'linux')).toThrow(/unsupported metadata platform/u)
+  })
+
+  it('resolves an operator-supplied HTTPS feed base URL ending in /, or undefined', () => {
+    expect(resolveDesktopUpdateFeedUrl({})).toBeUndefined()
+    expect(resolveDesktopUpdateFeedUrl({ DSH_DESKTOP_UPDATE_FEED_URL: '  ' })).toBeUndefined()
+    expect(resolveDesktopUpdateFeedUrl({
+      DSH_DESKTOP_UPDATE_FEED_URL: 'https://github.com/owner/repo/releases/latest/download/',
+    })).toBe('https://github.com/owner/repo/releases/latest/download/')
+  })
+
+  it.each(['http://example.com/feed/', 'https://example.com/feed', 'https://user:pass@example.com/feed/',
+    'https://example.com/feed/?token=1', 'https://example.com/feed/#fragment', 'not-a-url'])
+  ('rejects invalid feed base URL %j', (value) => {
+    expect(() => resolveDesktopUpdateFeedUrl({ DSH_DESKTOP_UPDATE_FEED_URL: value })).toThrow(/DSH_DESKTOP_UPDATE_FEED_URL/u)
   })
 })
 
