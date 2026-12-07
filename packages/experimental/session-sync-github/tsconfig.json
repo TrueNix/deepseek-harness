@@ -22,6 +22,9 @@
     },
     {
       "path": "../../credentials/credentials"
+    },
+    {
+      "path": "../session-sync"
     }
   ]
 }

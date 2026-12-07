@@ -10,6 +10,7 @@ import z from '@deepseek-ai/schemastery'
 import { createGithubSignIn, PLUGIN_NAME } from './auth.ts'
 import type { GithubSignIn } from './auth.ts'
 import { productionEnvironment } from './environment.ts'
+import { createGithubRemote } from './remote.ts'
 
 export { GithubAuthError } from './device-flow.ts'
 export type { GithubAuthErrorCode } from './device-flow.ts'
@@ -53,14 +54,16 @@ export const Config: z<Config> = z.object({
 })
 
 /**
- * Provide `sessionSyncGithub`.
+ * Provide `sessionSyncGithub` and the `sessionSyncRemote` store that writes to its repository.
  * @param ctx - context carrying `credentials`.
  * @param config - validated configuration.
  */
 export function apply(ctx: Context, config: Config): void {
   const { host, clientId, scope, repoName } = config as Required<Config>
   // Host names compare case-insensitively, but every URL and stored record uses the lowercase form.
-  ctx.provide('sessionSyncGithub', createGithubSignIn(
+  const signIn = createGithubSignIn(
     ctx.credentials, { host: host.toLowerCase(), clientId, scope }, productionEnvironment, repoName,
-  ))
+  )
+  ctx.provide('sessionSyncGithub', signIn)
+  ctx.provide('sessionSyncRemote', createGithubRemote({ host: host.toLowerCase(), environment: productionEnvironment, signIn }))
 }

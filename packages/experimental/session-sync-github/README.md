@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`dsh-session-sync-github` signs the user in to GitHub with the OAuth device flow and keeps the resulting token as one credential record in `ctx.credentials`. It provides `ctx.sessionSyncGithub`, which the session-sync engine uses to reach a private repository, and it finds or creates that repository from the signed-in account alone. This package covers sign-in and repository setup only; it does not read or write sessions.
+`dsh-session-sync-github` signs the user in to GitHub with the OAuth device flow and keeps the resulting token as one credential record in `ctx.credentials`. It provides `ctx.sessionSyncGithub`, which finds or creates the private repository from the signed-in account alone, and `ctx.sessionSyncRemote`, the store the session-sync engine writes to: file reads, directory listings, and atomic multi-file commits in that repository. It does not choose what to upload.
 
 ## Table of Contents
 
@@ -59,6 +59,8 @@ The token is a `grant` record at `session-sync-github/github-token`, holding the
 
 `ensureRepo()` is idempotent and stores nothing: it reads the account login and id from GitHub and derives the repository from the login and `repoName`, so every device signed in to the same account reaches the same repository. A repository is reused only when it is a non-fork repository of that personal account, is private (not `internal`), and holds the marker file `.dsh-session-sync.json` naming this application. A repository without the marker is never written to; the next numeric suffix (`-2` to `-5`) is tried instead, and `GITHUB_REPO_NAME_TAKEN` follows when all five belong to other repositories. The one exception is an unmarked private repository with this application's description that holds nothing but the initial README: that is a repository whose marker write was interrupted, and it is marked and reused. A marked repository that has become public is refused with `GITHUB_REPO_PUBLIC`. A missing repository is created private with an initial commit, checked to be private and owned by the account, then marked. Requests never follow redirects: a renamed or transferred repository fails with `GITHUB_REPO_REDIRECTED` instead of being trusted under a new owner. `assertRepoPrivate()` looks the repository up by numeric id, requires the same id, the signed-in account as owner, no fork, and private visibility, and treats an answer it cannot confirm as unsafe. It cannot close the interval between the check and the push, so the sync engine checks again close to each push.
 
+`sessionSyncRemote` finds the repository on first use and retries that lookup after a failure. `commit()` calls `assertRepoPrivate()`, then uploads each file as a blob, builds one tree on the branch head, creates one commit, and moves the branch with `force: false`. GitHub's refusal of a non-fast-forward update (HTTP 422) becomes `SyncRemoteConflictError` with nothing stored, so a device that lost the race reads again and retries. `listChildren()` uses the trees API and fails with `GITHUB_REPO_BAD_RESPONSE` when GitHub truncates a listing; a missing directory or an empty repository lists nothing. `read()` returns `undefined` for a missing file.
+
 The device flow follows GitHub's protocol: it waits the interval GitHub names but never less than one second, adds at least five seconds on `slow_down`, retries network failures and server errors until the code expires, and requires the verification address to be HTTPS on the configured host. Device-flow requests do not follow redirects.
 
 <a id="model-experience"></a>
@@ -75,7 +77,8 @@ This package changes no model request tokens or reusable prefixes.
 <a id="known-limitations-and-deferred-work"></a>
 
 - **No user interface** — sign-in is available only through the service API. A settings card or command that shows the code is not built yet.
-- **Sync engine not built** — the token and repository have no consumer yet; segment upload, pull, and the encrypted credentials bundle follow in later packages.
+- **Push only** — the remote store supports uploads and reads, but the pull side and the encrypted credentials bundle follow in later packages.
+- **One commit per request chain** — a commit sends one request per file plus four more, so a commit of many files is slow on a poor connection; the engine bounds commit size.
 - **Personal accounts only** — the repository is created under the signed-in user, never under an organization.
 - **Classic OAuth scope** — the device flow cannot issue a fine-grained token, so `repo` grants access to every repository the account can reach.
 

@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Session sync",
+    "description": "Copies sessions to a remote store as immutable event segments."
+  }
+}

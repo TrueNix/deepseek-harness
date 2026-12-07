@@ -1,0 +1,224 @@
+/**
+ * The push pass: finds sessions whose log has events the remote lacks and uploads them as immutable segments.
+ *
+ * State lives on the remote, not on the device. Each session's manifest records how many events the remote holds and a
+ * hash of the last one, so a pass resumes after any interruption, and a device that is behind or has diverged is
+ * detected by comparing that hash with the local event at the same seq. The only memory a pusher keeps is the last
+ * local revision it handled per session, which a restart rebuilds by reading the remote again.
+ *
+ * @module @deepseek-ai/dsh-session-sync/push
+ */
+
+import type { SessionPersistence, SessionPersistenceSnapshot } from '@deepseek-ai/dsh-session-persistence'
+import { eventHash } from './canonical.ts'
+import {
+  decodeManifest, encodeManifest, encodeSegment, manifestPath, segmentPath, SESSIONS_ROOT, SYNC_LAYOUT_VERSION, sessionDirectory,
+} from './layout.ts'
+import type { SessionManifest } from './layout.ts'
+import { SyncRemoteConflictError } from './remote.ts'
+import type { RemoteFile, SyncRemote } from './remote.ts'
+
+/** Limits of one push pass. */
+export interface PushLimits {
+  /** Most events in one segment. */
+  readonly maxSegmentEvents: number
+  /** Most bytes of compressed segments and manifests in one commit; a single larger segment still commits alone. */
+  readonly maxCommitBytes: number
+  /** Times a pass starts over after the remote changed under a commit. */
+  readonly conflictRetries: number
+}
+
+/** What happened to one session in a pass. */
+export type SessionOutcome =
+  | { readonly id: string; readonly status: 'pushed'; readonly events: number }
+  | { readonly id: string; readonly status: 'unchanged' }
+  | { readonly id: string; readonly status: 'behind' }
+  | { readonly id: string; readonly status: 'diverged' }
+  | { readonly id: string; readonly status: 'failed'; readonly message: string }
+
+/** The result of one pass. */
+export interface PushReport {
+  /** Outcome per session the pass examined; sessions whose local revision did not change are not listed. */
+  readonly sessions: readonly SessionOutcome[]
+  /** Events uploaded. */
+  readonly events: number
+  /** Commits made. */
+  readonly commits: number
+}
+
+/** The dependencies of a pusher. */
+export interface PusherOptions {
+  /** Local durable sessions. */
+  readonly persistence: SessionPersistence
+  /** Where the segments go. */
+  readonly remote: SyncRemote
+  /** This device's id, written into manifests. */
+  readonly deviceId: string
+  /** Pass limits. */
+  readonly limits: PushLimits
+  /** Clock for manifest timestamps. */
+  readonly now: () => number
+}
+
+/** One segment with the manifest that includes it. */
+interface Unit {
+  readonly id: string
+  readonly segment: RemoteFile
+  readonly manifest: SessionManifest
+  readonly bytes: number
+}
+
+/** The work one session needs. */
+interface SessionPlan {
+  readonly outcome: SessionOutcome
+  readonly units: readonly Unit[]
+}
+
+/** Uploads new session events to a remote store. */
+export class SessionPusher {
+  private readonly revisions = new Map<string, string>()
+
+  constructor(private readonly options: PusherOptions) {}
+
+  /**
+   * Run one pass: flush local sessions and upload what the remote lacks.
+   * @param signal - cancellation.
+   * @returns the report.
+   * @throws SyncRemoteConflictError when the remote kept changing for every retry.
+   */
+  async pushOnce(signal?: AbortSignal): Promise<PushReport> {
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        return await this.pass(signal)
+      } catch (error) {
+        if (!(error instanceof SyncRemoteConflictError) || attempt >= this.options.limits.conflictRetries) throw error
+      }
+    }
+  }
+
+  private async pass(signal?: AbortSignal): Promise<PushReport> {
+    const { persistence, deviceId } = this.options
+    // Reads see events that are only buffered; flushing first means nothing is uploaded that a crash could lose locally.
+    await persistence.flush()
+    const snapshots = await persistence.list(signal === undefined ? undefined : { signal })
+    const directories = this.lazyDirectories(signal)
+    const outcomes: SessionOutcome[] = []
+    const units: Unit[] = []
+    const revisionOf = new Map<string, string>()
+    for (const snapshot of snapshots) {
+      const id = snapshot.header.id
+      if (this.revisions.get(id) === snapshot.revision) continue
+      let plan: SessionPlan
+      try {
+        plan = await this.plan(snapshot, directories, signal)
+      } catch (error) {
+        if (signal?.aborted === true) throw error
+        outcomes.push({ id, status: 'failed', message: error instanceof Error ? error.message : String(error) })
+        continue
+      }
+      outcomes.push(plan.outcome)
+      units.push(...plan.units)
+      revisionOf.set(id, snapshot.revision)
+    }
+    const batches = this.group(units)
+    for (const batch of batches) {
+      await this.options.remote.commit(this.filesOf(batch), `Sync ${new Set(batch.map(unit => unit.id)).size} session(s) from ${deviceId}`, signal)
+    }
+    // After a failed pass nothing is cached, so the next pass reads each manifest again and finds what was committed.
+    for (const [id, revision] of revisionOf) this.revisions.set(id, revision)
+    let events = 0
+    for (const outcome of outcomes) if (outcome.status === 'pushed') events += outcome.events
+    return { sessions: outcomes, events, commits: batches.length }
+  }
+
+  /** The set of session directories on the remote, listed at most once per pass and only when a session needs it. */
+  private lazyDirectories(signal?: AbortSignal): () => Promise<ReadonlySet<string>> {
+    let listing: Promise<ReadonlySet<string>> | undefined
+    return () => {
+      listing ??= this.options.remote.listChildren(SESSIONS_ROOT, signal).then(names => new Set(names))
+      return listing
+    }
+  }
+
+  private async plan(
+    snapshot: SessionPersistenceSnapshot, directories: () => Promise<ReadonlySet<string>>, signal?: AbortSignal,
+  ): Promise<SessionPlan> {
+    const { persistence, remote, deviceId, limits, now } = this.options
+    const id = snapshot.header.id
+    const readOptions = signal === undefined ? undefined : { signal }
+    let manifest: SessionManifest | undefined
+    if ((await directories()).has(sessionDirectory(id))) {
+      const bytes = await remote.read(manifestPath(id), signal)
+      if (bytes === undefined) throw new Error(`the remote directory of session ${id} has no manifest`)
+      manifest = decodeManifest(bytes)
+      if (manifest === undefined) throw new Error(`the remote manifest of session ${id} is not readable by this version`)
+    }
+    const handle = await persistence.open(id, 'read', readOptions)
+    try {
+      const synced = manifest?.eventCount ?? 0
+      if (manifest !== undefined && synced > 0) {
+        const tail = (await handle.read(synced - 1, 1, readOptions)).events[0]
+        if (tail === undefined) return { outcome: { id, status: 'behind' }, units: [] }
+        if (eventHash(tail) !== manifest.headHash) return { outcome: { id, status: 'diverged' }, units: [] }
+      }
+      const units: Unit[] = []
+      let next = synced
+      for (;;) {
+        const { events } = await handle.read(next, limits.maxSegmentEvents, readOptions)
+        const lastEvent = events[events.length - 1]
+        if (lastEvent === undefined) break
+        const first = next
+        const last = next + events.length - 1
+        const encoded = await encodeSegment(events)
+        const path = segmentPath(id, first, last)
+        manifest = {
+          layout: SYNC_LAYOUT_VERSION,
+          sessionFormatVersion: handle.header.version,
+          header: { ...handle.header },
+          inheritedEventCount: handle.inheritedEventCount,
+          eventCount: last + 1,
+          headHash: eventHash(lastEvent),
+          writer: deviceId,
+          updatedAt: now(),
+          segments: [...(manifest?.segments ?? []), { first, last, path, bytes: encoded.content.length, sha256: encoded.sha256 }],
+        }
+        units.push({
+          id, segment: { path, content: encoded.content }, manifest, bytes: encoded.content.length + encodeManifest(manifest).length,
+        })
+        next = last + 1
+      }
+      return units.length === 0
+        ? { outcome: { id, status: 'unchanged' }, units }
+        : { outcome: { id, status: 'pushed', events: next - synced }, units }
+    } finally {
+      await handle.close()
+    }
+  }
+
+  /** Split units into commits that stay under the byte limit, keeping each session's units in order. */
+  private group(units: readonly Unit[]): Unit[][] {
+    const batches: Unit[][] = []
+    let bytes = 0
+    for (const unit of units) {
+      const current = batches[batches.length - 1]
+      if (current === undefined || bytes + unit.bytes > this.options.limits.maxCommitBytes) {
+        batches.push([unit])
+        bytes = unit.bytes
+      } else {
+        current.push(unit)
+        bytes += unit.bytes
+      }
+    }
+    return batches
+  }
+
+  /** The files of one commit: every segment, and each session's newest manifest. */
+  private filesOf(batch: readonly Unit[]): RemoteFile[] {
+    const manifests = new Map<string, SessionManifest>()
+    for (const unit of batch) manifests.set(unit.id, unit.manifest)
+    return [
+      ...batch.map(unit => unit.segment),
+      ...[...manifests].map(([id, manifest]) => ({ path: manifestPath(id), content: encodeManifest(manifest) })),
+    ]
+  }
+}

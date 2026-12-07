@@ -105,31 +105,32 @@ export interface RepoAccess {
 }
 
 /** A response status with its parsed body, `undefined` when the body is not JSON. */
-interface ApiResult {
+export interface ApiResult {
   readonly status: number
   readonly body: unknown
 }
 
 /**
- * Call the GitHub REST API.
+ * Send one GitHub REST API request.
  * @param access - host, token, and environment.
  * @param method - HTTP method.
  * @param path - absolute API path.
  * @param payload - JSON request body.
  * @param signal - cancellation.
- * @returns the status and parsed body.
+ * @param accept - `Accept` header value.
+ * @returns the response, which is never a redirect.
  * @throws GithubRepoError `GITHUB_REPO_UNAUTHORIZED` for HTTP 401, `GITHUB_REPO_REDIRECTED` for any 3xx, `GITHUB_REPO_ABORTED`
  *   on cancellation, and `GITHUB_REPO_REQUEST_FAILED` when GitHub is unreachable.
  */
-async function call(
-  access: RepoAccess, method: string, path: string, payload?: unknown, signal?: AbortSignal,
-): Promise<ApiResult> {
+async function send(
+  access: RepoAccess, method: string, path: string, payload: unknown, signal: AbortSignal | undefined, accept: string,
+): Promise<Response> {
   let response: Response
   try {
     response = await access.environment.fetch(apiUrl(access.host, path), {
       method,
       headers: {
-        accept: 'application/vnd.github+json',
+        accept,
         authorization: `Bearer ${access.token}`,
         ...(payload === undefined ? {} : { 'content-type': 'application/json' }),
       },
@@ -148,8 +149,42 @@ async function call(
   if (response.status === 401) {
     throw repoError('GitHub no longer accepts the stored sign-in.', 'GITHUB_REPO_UNAUTHORIZED')
   }
+  return response
+}
+
+/**
+ * Call the GitHub REST API and read a JSON answer.
+ * @param access - host, token, and environment.
+ * @param method - HTTP method.
+ * @param path - absolute API path.
+ * @param payload - JSON request body.
+ * @param signal - cancellation.
+ * @returns the status and parsed body.
+ * @throws GithubRepoError as {@link send} does.
+ */
+export async function callApi(
+  access: RepoAccess, method: string, path: string, payload?: unknown, signal?: AbortSignal,
+): Promise<ApiResult> {
+  const response = await send(access, method, path, payload, signal, 'application/vnd.github+json')
   return { status: response.status, body: await response.json().catch(() => undefined) }
 }
+
+/**
+ * Read a file's raw bytes through the contents API.
+ * @param access - host, token, and environment.
+ * @param path - absolute API path of the contents entry.
+ * @param signal - cancellation.
+ * @returns the status and the response bytes.
+ * @throws GithubRepoError as {@link send} does.
+ */
+export async function callRaw(
+  access: RepoAccess, path: string, signal?: AbortSignal,
+): Promise<{ readonly status: number; readonly bytes: Uint8Array }> {
+  const response = await send(access, 'GET', path, undefined, signal, 'application/vnd.github.raw+json')
+  return { status: response.status, bytes: new Uint8Array(await response.arrayBuffer()) }
+}
+
+const call = callApi
 
 /**
  * Parse a repository response.
