@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "GitHub session sync sign-in",
+    "description": "Signs in to GitHub with the device flow so sessions can sync to a private repository."
+  }
+}

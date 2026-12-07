@@ -1,0 +1,248 @@
+/**
+ * GitHub OAuth device flow: request a user code, poll for the access token, and read the signed-in login.
+ * Every function takes its `fetch` and `sleep`, so the flow runs without network access or real delays in tests.
+ *
+ * @module @deepseek-ai/dsh-session-sync-github/device-flow
+ */
+
+import { HarnessError } from '@deepseek-ai/dsh-error'
+import z from 'zod'
+
+/** Failure codes of {@link GithubAuthError}. */
+export type GithubAuthErrorCode =
+  | 'GITHUB_AUTH_REQUEST_FAILED'
+  | 'GITHUB_AUTH_BAD_RESPONSE'
+  | 'GITHUB_AUTH_EXPIRED'
+  | 'GITHUB_AUTH_DENIED'
+  | 'GITHUB_AUTH_ABORTED'
+  | 'GITHUB_AUTH_REJECTED'
+
+/** A device-flow step that failed; route on `code`, which is stable, not on the message. */
+export class GithubAuthError extends HarnessError {}
+
+/**
+ * Create a {@link GithubAuthError} whose code is one of {@link GithubAuthErrorCode}.
+ * @param message - readable text.
+ * @param code - stable failure class.
+ * @param options - chained cause.
+ * @returns the error.
+ */
+function authError(message: string, code: GithubAuthErrorCode, options?: ErrorOptions): GithubAuthError {
+  return new GithubAuthError(message, code, options)
+}
+
+/** Network and clock access of one device-flow run. */
+export interface DeviceFlowEnvironment {
+  /** HTTP client; the production value is the global `fetch`. */
+  readonly fetch: typeof fetch
+  /** Resolves after `ms`; rejects with the signal's reason when `signal` aborts first. */
+  readonly sleep: (ms: number, signal?: AbortSignal) => Promise<void>
+  /** Current epoch milliseconds. */
+  readonly now: () => number
+}
+
+/** What one device-flow run is signing in to. */
+export interface DeviceFlowTarget {
+  /** GitHub host name: `github.com` or a GitHub Enterprise Server host. */
+  readonly host: string
+  /** Client id of the registered GitHub OAuth app. */
+  readonly clientId: string
+  /** Space-separated OAuth scopes to request. */
+  readonly scope: string
+}
+
+/** The code the user types at the verification address. */
+export interface DeviceCode {
+  /** Secret handle the poll sends; never shown to the user. */
+  readonly deviceCode: string
+  /** Short code the user enters on GitHub. */
+  readonly userCode: string
+  /** Address where the user enters the code. */
+  readonly verificationUri: string
+  /** Epoch milliseconds after which GitHub rejects the code. */
+  readonly expiresAt: number
+  /** Seconds GitHub asks the poll to wait between requests. */
+  readonly intervalSeconds: number
+}
+
+/** The token a finished sign-in yields. */
+export interface AccessGrant {
+  /** OAuth access token. */
+  readonly accessToken: string
+  /** Space-separated scopes GitHub granted, which can be narrower than requested. */
+  readonly scope: string
+}
+
+const deviceCodeSchema = z.object({
+  device_code: z.string().min(1),
+  user_code: z.string().min(1),
+  verification_uri: z.string().min(1),
+  expires_in: z.number().positive(),
+  interval: z.number().positive().default(5),
+})
+
+const tokenSchema = z.union([
+  z.object({ access_token: z.string().min(1), scope: z.string().default('') }),
+  z.object({ error: z.string(), interval: z.number().positive().optional() }),
+])
+
+const viewerSchema = z.object({ login: z.string().min(1) })
+
+/** Seconds added to the poll interval when GitHub answers `slow_down` without a new interval. */
+const SLOW_DOWN_STEP_SECONDS = 5
+
+/**
+ * Build the web address of the GitHub OAuth endpoints for a host.
+ * @param host - GitHub host name.
+ * @param path - absolute path below the host.
+ * @returns HTTPS URL.
+ */
+function webUrl(host: string, path: string): string {
+  return `https://${host}${path}`
+}
+
+/**
+ * Build the REST API address for a host: `api.github.com`, or `/api/v3` on Enterprise Server.
+ * @param host - GitHub host name.
+ * @param path - absolute API path.
+ * @returns HTTPS URL.
+ */
+function apiUrl(host: string, path: string): string {
+  return host === 'github.com' ? `https://api.github.com${path}` : `https://${host}/api/v3${path}`
+}
+
+/**
+ * POST a form and read a JSON object, mapping transport and parse failures to {@link GithubAuthError}.
+ * @param environment - fetch provider.
+ * @param url - request address.
+ * @param form - form fields.
+ * @param signal - cancellation.
+ * @returns the parsed JSON value, which the caller validates.
+ */
+async function postForm(
+  environment: DeviceFlowEnvironment, url: string, form: Record<string, string>, signal?: AbortSignal,
+): Promise<unknown> {
+  let response: Response
+  try {
+    response = await environment.fetch(url, {
+      method: 'POST',
+      headers: { accept: 'application/json', 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams(form),
+      ...(signal === undefined ? {} : { signal }),
+    })
+  } catch (error) {
+    if (signal?.aborted === true) throw authError('GitHub sign-in was cancelled.', 'GITHUB_AUTH_ABORTED', { cause: error })
+    throw authError(`Could not reach ${url}.`, 'GITHUB_AUTH_REQUEST_FAILED', { cause: error })
+  }
+  if (!response.ok) {
+    throw authError(`${url} answered HTTP ${response.status}.`, 'GITHUB_AUTH_REQUEST_FAILED')
+  }
+  try {
+    return await response.json()
+  } catch (error) {
+    throw authError(`${url} did not return JSON.`, 'GITHUB_AUTH_BAD_RESPONSE', { cause: error })
+  }
+}
+
+/**
+ * Ask GitHub for a device code.
+ * @param target - host, client id, and scope.
+ * @param environment - network and clock.
+ * @param signal - cancellation.
+ * @returns the code to show the user.
+ * @throws GithubAuthError when GitHub is unreachable, refuses the client id, or answers unexpected fields.
+ */
+export async function requestDeviceCode(
+  target: DeviceFlowTarget, environment: DeviceFlowEnvironment, signal?: AbortSignal,
+): Promise<DeviceCode> {
+  const json = await postForm(
+    environment, webUrl(target.host, '/login/device/code'), { client_id: target.clientId, scope: target.scope }, signal,
+  )
+  const parsed = deviceCodeSchema.safeParse(json)
+  if (!parsed.success) {
+    const reason = typeof json === 'object' && json !== null && 'error' in json ? String(json.error) : 'unexpected response fields'
+    throw authError(`GitHub did not issue a device code: ${reason}.`, 'GITHUB_AUTH_REJECTED')
+  }
+  return {
+    deviceCode: parsed.data.device_code,
+    userCode: parsed.data.user_code,
+    verificationUri: parsed.data.verification_uri,
+    expiresAt: environment.now() + parsed.data.expires_in * 1000,
+    intervalSeconds: parsed.data.interval,
+  }
+}
+
+/**
+ * Poll until the user approves, denies, or the code expires.
+ * @param target - host, client id, and scope.
+ * @param code - the device code from {@link requestDeviceCode}.
+ * @param environment - network and clock.
+ * @param signal - cancellation.
+ * @returns the granted token.
+ * @throws GithubAuthError `GITHUB_AUTH_EXPIRED` when the code lapses, `GITHUB_AUTH_DENIED` when the user declines,
+ *   `GITHUB_AUTH_ABORTED` on cancellation, and `GITHUB_AUTH_REJECTED` for any other GitHub error.
+ */
+export async function pollAccessToken(
+  target: DeviceFlowTarget, code: DeviceCode, environment: DeviceFlowEnvironment, signal?: AbortSignal,
+): Promise<AccessGrant> {
+  let intervalSeconds = code.intervalSeconds
+  for (;;) {
+    if (environment.now() >= code.expiresAt) {
+      throw authError('The GitHub sign-in code expired before it was approved.', 'GITHUB_AUTH_EXPIRED')
+    }
+    try {
+      await environment.sleep(intervalSeconds * 1000, signal)
+    } catch (error) {
+      throw authError('GitHub sign-in was cancelled.', 'GITHUB_AUTH_ABORTED', { cause: error })
+    }
+    const json = await postForm(environment, webUrl(target.host, '/login/oauth/access_token'), {
+      client_id: target.clientId,
+      device_code: code.deviceCode,
+      grant_type: 'urn:ietf:params:oauth:grant-type:device_code',
+    }, signal)
+    const parsed = tokenSchema.safeParse(json)
+    if (!parsed.success) throw authError('GitHub answered an unexpected token response.', 'GITHUB_AUTH_BAD_RESPONSE')
+    if ('access_token' in parsed.data) return { accessToken: parsed.data.access_token, scope: parsed.data.scope }
+    const { error, interval } = parsed.data
+    if (error === 'authorization_pending') continue
+    if (error === 'slow_down') {
+      intervalSeconds = interval ?? intervalSeconds + SLOW_DOWN_STEP_SECONDS
+      continue
+    }
+    if (error === 'expired_token') {
+      throw authError('The GitHub sign-in code expired before it was approved.', 'GITHUB_AUTH_EXPIRED')
+    }
+    if (error === 'access_denied') throw authError('GitHub sign-in was declined.', 'GITHUB_AUTH_DENIED')
+    throw authError(`GitHub rejected the sign-in: ${error}.`, 'GITHUB_AUTH_REJECTED')
+  }
+}
+
+/**
+ * Read the login of the account a token belongs to.
+ * @param host - GitHub host name.
+ * @param token - OAuth access token.
+ * @param environment - network and clock.
+ * @param signal - cancellation.
+ * @returns the account login.
+ * @throws GithubAuthError `GITHUB_AUTH_REJECTED` when GitHub no longer accepts the token (revoked or expired).
+ */
+export async function fetchViewerLogin(
+  host: string, token: string, environment: DeviceFlowEnvironment, signal?: AbortSignal,
+): Promise<string> {
+  let response: Response
+  try {
+    response = await environment.fetch(apiUrl(host, '/user'), {
+      headers: { accept: 'application/vnd.github+json', authorization: `Bearer ${token}` },
+      ...(signal === undefined ? {} : { signal }),
+    })
+  } catch (error) {
+    throw authError(`Could not reach ${host}.`, 'GITHUB_AUTH_REQUEST_FAILED', { cause: error })
+  }
+  if (response.status === 401 || response.status === 403) {
+    throw authError('GitHub no longer accepts the stored sign-in.', 'GITHUB_AUTH_REJECTED')
+  }
+  if (!response.ok) throw authError(`GitHub answered HTTP ${response.status}.`, 'GITHUB_AUTH_REQUEST_FAILED')
+  const parsed = viewerSchema.safeParse(await response.json().catch(() => undefined))
+  if (!parsed.success) throw authError('GitHub answered an unexpected account response.', 'GITHUB_AUTH_BAD_RESPONSE')
+  return parsed.data.login
+}

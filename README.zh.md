@@ -77,6 +77,15 @@ pnpm dsh web
 
 面向 agent：请遵循 [AGENTS.md](AGENTS.md)。
 
+## Linux 与 macOS 桌面版（本分支）
+
+本分支发布未签名的 Linux x64 AppImage，并提供托管在 GitHub 的更新通道。打包后的应用会检查 `https://github.com/TrueNix/deepseek-harness/releases/latest/download/stable-linux.yml`，并从 GitHub Releases 自更新。
+
+- 安装：从 [Releases](https://github.com/TrueNix/deepseek-harness/releases/latest) 下载最新的 `deepseek-harness-*-linux-x64-unsigned.AppImage`，执行 `chmod +x` 后运行（没有 FUSE 时使用 `--appimage-extract-and-run`）。
+- 构建与发布：推送 `v*` 标签或手动触发 `Desktop Linux Release (AppImage)` 工作流；构建会嵌入更新地址并校验，再把 AppImage 与 `stable-linux.yml` 作为 release 资源上传。
+- macOS（Apple Silicon）：`Desktop macOS Release (DMG)` 工作流把未签名（ad-hoc 签名）的 `deepseek-harness-*-mac-arm64-unsigned.dmg` 附加到同一个 release。它没有自动更新，升级需下载最新的 DMG。首次启动时，右键点击应用并选择“打开”，或运行 `xattr -cr /Applications/DeepSeek\ Harness.app` 清除隔离标记。
+- 打包移植基于 cs-ai-li 的 [discussion #14097](https://github.com/deepseek-ai/deepseek-harness/discussions/14097)。构建未签名，请自行校验。
+
 ## 引用
 
 ```bibtex
