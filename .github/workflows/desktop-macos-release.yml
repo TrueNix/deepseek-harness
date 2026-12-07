@@ -67,9 +67,9 @@ jobs:
           VERSION="${{ steps.dmg.outputs.version }}"
           DMG="${{ steps.dmg.outputs.dmg }}"
           NOTES="Unsigned macOS arm64 DMG (ad-hoc signed, no auto-update). Community port based on deepseek-ai/deepseek-harness discussion #14097."
-          gh release upload "v$VERSION" "$DMG" --repo TrueNix/deepseek-harness --clobber \
-            || gh release create "v$VERSION" "$DMG" \
-              --repo TrueNix/deepseek-harness \
-              --title "DeepSeek Harness $VERSION" \
-              --notes "$NOTES"
+          gh release create "v$VERSION" "$DMG" \
+            --repo TrueNix/deepseek-harness \
+            --title "DeepSeek Harness $VERSION" \
+            --notes "$NOTES" \
+            || gh release upload "v$VERSION" "$DMG" --repo TrueNix/deepseek-harness --clobber
           echo "Release: https://github.com/TrueNix/deepseek-harness/releases/tag/v$VERSION"
