@@ -1,5 +1,17 @@
 /** Desktop client identity for one Platform account call. */
+import type { DesktopClientPlatform } from '@deepseek-ai/dsh-deepseek-account/client-metadata'
 import type { AccountClientMetadata } from '@deepseek-ai/dsh-deepseek-account/types'
+
+/**
+ * Name the operating system this Desktop build reports to Platform.
+ * @param platform - Node platform name, defaulting to `process.platform`.
+ * @returns the matching desktop client platform.
+ * @throws Error on an operating system Desktop does not ship for, instead of reporting another one.
+ */
+export function desktopClientPlatform(platform: NodeJS.Platform = process.platform): DesktopClientPlatform {
+  if (platform === 'darwin' || platform === 'win32' || platform === 'linux') return platform
+  throw new Error(`desktop account: unsupported platform ${platform}`)
+}
 
 /**
  * Read the client build version inlined by the Desktop build.
