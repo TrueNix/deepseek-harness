@@ -8,8 +8,10 @@
 import type { CredentialProvider } from '@deepseek-ai/dsh-credentials'
 import { credentialKey } from '@deepseek-ai/dsh-credentials'
 import z from 'zod'
-import { fetchViewerLogin, GithubAuthError, pollAccessToken, requestDeviceCode } from './device-flow.ts'
-import type { DeviceCode, DeviceFlowEnvironment, DeviceFlowTarget } from './device-flow.ts'
+import { fetchViewer, GithubAuthError, pollAccessToken, requestDeviceCode } from './device-flow.ts'
+import { assertRepoPrivate, ensureRepo, repoError } from './repo.ts'
+import type { SyncRepo } from './repo.ts'
+import type { DeviceCode, DeviceFlowEnvironment, DeviceFlowTarget, GithubViewer } from './device-flow.ts'
 
 /** Scope of the credential record: the plugin's registered name. */
 export const PLUGIN_NAME = 'session-sync-github'
@@ -20,6 +22,7 @@ const TOKEN_RECORD_ID = 'github-token'
 const storedSchema = z.object({
   token: z.string().min(1),
   login: z.string().min(1),
+  userId: z.number(),
   scope: z.string(),
   host: z.string().min(1),
 })
@@ -73,7 +76,8 @@ export interface GithubSignIn {
    * Report the stored sign-in and confirm GitHub still accepts it.
    * @param signal - cancels the check.
    * @returns the account while the token is valid, otherwise `{ signedIn: false }`. A revoked token is removed.
-   * @throws GithubAuthError `GITHUB_AUTH_REQUEST_FAILED` when GitHub cannot be reached, so an offline device keeps its sign-in.
+   * @throws GithubAuthError `GITHUB_AUTH_REQUEST_FAILED` when GitHub cannot be reached or limits the request, so an offline or
+   *   rate-limited device keeps its sign-in. Only HTTP 401 removes it.
    */
   status(signal?: AbortSignal): Promise<GithubSignInStatus>
   /**
@@ -81,6 +85,23 @@ export interface GithubSignIn {
    * @returns the token, or `undefined` while signed out.
    */
   token(): Promise<string | undefined>
+  /**
+   * Find this account's private sync repository, or create and mark it. Idempotent: every device signed in to the
+   * same account reaches the same repository, so nothing is configured or stored.
+   * @param signal - cancels the requests.
+   * @returns the repository.
+   * @throws GithubRepoError `GITHUB_REPO_NOT_SIGNED_IN` while signed out, `GITHUB_REPO_PUBLIC` for a marked repository
+   *   that is public, and `GITHUB_REPO_NAME_TAKEN` when every candidate name belongs to an unrelated repository.
+   */
+  ensureRepo(signal?: AbortSignal): Promise<SyncRepo>
+  /**
+   * Confirm a repository is still private; the sync engine calls this before every push.
+   * @param repo - the repository from {@link ensureRepo}.
+   * @param signal - cancels the request.
+   * @throws GithubRepoError `GITHUB_REPO_PUBLIC` when it is no longer private, `GITHUB_REPO_MISMATCH` when its id or owner changed,
+   *   or a request code when GitHub cannot confirm it.
+   */
+  assertRepoPrivate(repo: SyncRepo, signal?: AbortSignal): Promise<void>
   /** Remove the stored sign-in; a no-op while signed out. The token stays valid on GitHub until revoked there. */
   logout(): Promise<void>
 }
@@ -90,10 +111,11 @@ export interface GithubSignIn {
  * @param credentials - provider holding the token record.
  * @param target - GitHub host, client id, and scope.
  * @param environment - network and clock.
+ * @param repoName - preferred name of the sync repository.
  * @returns the service.
  */
 export function createGithubSignIn(
-  credentials: CredentialProvider, target: DeviceFlowTarget, environment: DeviceFlowEnvironment,
+  credentials: CredentialProvider, target: DeviceFlowTarget, environment: DeviceFlowEnvironment, repoName: string,
 ): GithubSignIn {
   const key = credentialKey(PLUGIN_NAME, TOKEN_RECORD_ID)
 
@@ -110,8 +132,13 @@ export function createGithubSignIn(
 
   async function finish(code: DeviceCode, signal?: AbortSignal): Promise<GithubAccount> {
     const grant = await pollAccessToken(target, code, environment, signal)
-    const login = await fetchViewerLogin(target.host, grant.accessToken, environment, signal)
-    const stored: StoredSignIn = { token: grant.accessToken, login, scope: grant.scope, host: target.host }
+    const granted = new Set(grant.scope.split(/[\s,]+/u))
+    const missing = target.scope.split(/\s+/u).filter(scope => scope.length > 0 && !granted.has(scope))
+    if (missing.length > 0) {
+      throw new GithubAuthError(`GitHub granted fewer scopes than requested; missing ${missing.join(', ')}.`, 'GITHUB_AUTH_REJECTED')
+    }
+    const viewer = await fetchViewer(target.host, grant.accessToken, environment, signal)
+    const stored: StoredSignIn = { token: grant.accessToken, login: viewer.login, userId: viewer.id, scope: grant.scope, host: target.host }
     await credentials.modifyRecord(key, () => Promise.resolve({ kind: 'grant', payload: stored }))
     return accountOf(stored)
   }
@@ -119,29 +146,60 @@ export function createGithubSignIn(
   return {
     async beginLogin(signal) {
       const code = await requestDeviceCode(target, environment, signal)
+      // One device code is polled once: a second call shares the first call's outcome.
+      let pending: Promise<GithubAccount> | undefined
       return {
         userCode: code.userCode,
         verificationUri: code.verificationUri,
         expiresAt: code.expiresAt,
-        complete: completeSignal => finish(code, completeSignal),
+        complete: (completeSignal) => {
+          pending ??= finish(code, completeSignal)
+          return pending
+        },
       }
     },
     async status(signal) {
       const stored = await readStored()
       if (stored === undefined) return { signedIn: false }
+      let viewer: GithubViewer
       try {
-        await fetchViewerLogin(target.host, stored.token, environment, signal)
+        viewer = await fetchViewer(target.host, stored.token, environment, signal)
       } catch (error) {
+        // Only HTTP 401 proves the token invalid. The record is deleted only while it still holds the token that was
+        // checked, so a sign-in completed meanwhile survives.
         if (error instanceof GithubAuthError && error.code === 'GITHUB_AUTH_REJECTED') {
-          await credentials.deleteRecord(key)
+          if ((await readStored())?.token === stored.token) await credentials.deleteRecord(key)
           return { signedIn: false }
         }
         throw error
       }
-      return { signedIn: true, account: accountOf(stored) }
+      if (viewer.login === stored.login && viewer.id === stored.userId) {
+        return { signedIn: true, account: accountOf(stored) }
+      }
+      // The account was renamed: keep the record current, unless a new sign-in replaced the checked token meanwhile.
+      const renamed: StoredSignIn = { ...stored, login: viewer.login, userId: viewer.id }
+      await credentials.modifyRecord(key, (current) => {
+        const parsed = current?.kind === 'grant' ? storedSchema.safeParse(current.payload) : undefined
+        return Promise.resolve(parsed?.success === true && parsed.data.token === stored.token
+          ? { kind: 'grant', payload: renamed }
+          : undefined)
+      })
+      return { signedIn: true, account: accountOf(renamed) }
     },
     async token() {
       return (await readStored())?.token
+    },
+    async ensureRepo(signal) {
+      const stored = await readStored()
+      if (stored === undefined) throw repoError('Sign in to GitHub before syncing sessions.', 'GITHUB_REPO_NOT_SIGNED_IN')
+      // The stored login can be stale after a rename, and another account may now hold it, so read both fresh.
+      const viewer = await fetchViewer(target.host, stored.token, environment, signal)
+      return await ensureRepo({ host: target.host, token: stored.token, environment }, viewer, repoName, signal)
+    },
+    async assertRepoPrivate(repo, signal) {
+      const stored = await readStored()
+      if (stored === undefined) throw repoError('Sign in to GitHub before syncing sessions.', 'GITHUB_REPO_NOT_SIGNED_IN')
+      await assertRepoPrivate({ host: target.host, token: stored.token, environment }, repo, stored.userId, signal)
     },
     async logout() {
       await credentials.deleteRecord(key)

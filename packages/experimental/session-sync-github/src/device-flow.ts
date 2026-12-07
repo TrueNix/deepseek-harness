@@ -86,10 +86,13 @@ const tokenSchema = z.union([
   z.object({ error: z.string(), interval: z.number().positive().optional() }),
 ])
 
-const viewerSchema = z.object({ login: z.string().min(1) })
+const viewerSchema = z.object({ login: z.string().min(1), id: z.number() })
 
-/** Seconds added to the poll interval when GitHub answers `slow_down` without a new interval. */
+/** Seconds added to the poll interval when GitHub answers `slow_down`, as RFC 8628 requires. */
 const SLOW_DOWN_STEP_SECONDS = 5
+
+/** Shortest poll interval, so a hostile or broken host cannot make the poll a tight loop. */
+const MIN_INTERVAL_SECONDS = 1
 
 /**
  * Build the web address of the GitHub OAuth endpoints for a host.
@@ -107,8 +110,24 @@ function webUrl(host: string, path: string): string {
  * @param path - absolute API path.
  * @returns HTTPS URL.
  */
-function apiUrl(host: string, path: string): string {
+export function apiUrl(host: string, path: string): string {
   return host === 'github.com' ? `https://api.github.com${path}` : `https://${host}/api/v3${path}`
+}
+
+/**
+ * Tell whether an address is an HTTPS address on the configured host.
+ * @param address - address GitHub supplied, shown to the user to open.
+ * @param host - configured GitHub host name.
+ * @returns true when opening it stays on the host.
+ */
+function isHostAddress(address: string, host: string): boolean {
+  try {
+    const url = new URL(address)
+    return url.protocol === 'https:' && url.host.toLowerCase() === host.toLowerCase()
+  } catch (error) {
+    void error // An address that does not parse is not a host address.
+    return false
+  }
 }
 
 /**
@@ -128,6 +147,8 @@ async function postForm(
       method: 'POST',
       headers: { accept: 'application/json', 'content-type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams(form),
+      // A redirect would replay the device code to another origin.
+      redirect: 'error',
       ...(signal === undefined ? {} : { signal }),
     })
   } catch (error) {
@@ -163,12 +184,15 @@ export async function requestDeviceCode(
     const reason = typeof json === 'object' && json !== null && 'error' in json ? String(json.error) : 'unexpected response fields'
     throw authError(`GitHub did not issue a device code: ${reason}.`, 'GITHUB_AUTH_REJECTED')
   }
+  if (!isHostAddress(parsed.data.verification_uri, target.host)) {
+    throw authError(`GitHub answered a verification address outside ${target.host}.`, 'GITHUB_AUTH_BAD_RESPONSE')
+  }
   return {
     deviceCode: parsed.data.device_code,
     userCode: parsed.data.user_code,
     verificationUri: parsed.data.verification_uri,
     expiresAt: environment.now() + parsed.data.expires_in * 1000,
-    intervalSeconds: parsed.data.interval,
+    intervalSeconds: Math.max(parsed.data.interval, MIN_INTERVAL_SECONDS),
   }
 }
 
@@ -179,6 +203,7 @@ export async function requestDeviceCode(
  * @param environment - network and clock.
  * @param signal - cancellation.
  * @returns the granted token.
+ * Network failures and server errors while waiting are retried until the code expires.
  * @throws GithubAuthError `GITHUB_AUTH_EXPIRED` when the code lapses, `GITHUB_AUTH_DENIED` when the user declines,
  *   `GITHUB_AUTH_ABORTED` on cancellation, and `GITHUB_AUTH_REJECTED` for any other GitHub error.
  */
@@ -195,18 +220,25 @@ export async function pollAccessToken(
     } catch (error) {
       throw authError('GitHub sign-in was cancelled.', 'GITHUB_AUTH_ABORTED', { cause: error })
     }
-    const json = await postForm(environment, webUrl(target.host, '/login/oauth/access_token'), {
-      client_id: target.clientId,
-      device_code: code.deviceCode,
-      grant_type: 'urn:ietf:params:oauth:grant-type:device_code',
-    }, signal)
+    let json: unknown
+    try {
+      json = await postForm(environment, webUrl(target.host, '/login/oauth/access_token'), {
+        client_id: target.clientId,
+        device_code: code.deviceCode,
+        grant_type: 'urn:ietf:params:oauth:grant-type:device_code',
+      }, signal)
+    } catch (error) {
+      // A network failure or 5xx during the wait ends only this poll; the expiry check above bounds the retries.
+      if (error instanceof GithubAuthError && error.code === 'GITHUB_AUTH_REQUEST_FAILED') continue
+      throw error
+    }
     const parsed = tokenSchema.safeParse(json)
     if (!parsed.success) throw authError('GitHub answered an unexpected token response.', 'GITHUB_AUTH_BAD_RESPONSE')
     if ('access_token' in parsed.data) return { accessToken: parsed.data.access_token, scope: parsed.data.scope }
     const { error, interval } = parsed.data
     if (error === 'authorization_pending') continue
     if (error === 'slow_down') {
-      intervalSeconds = interval ?? intervalSeconds + SLOW_DOWN_STEP_SECONDS
+      intervalSeconds = Math.max(intervalSeconds + SLOW_DOWN_STEP_SECONDS, interval ?? 0)
       continue
     }
     if (error === 'expired_token') {
@@ -217,32 +249,42 @@ export async function pollAccessToken(
   }
 }
 
+/** The account a token belongs to. */
+export interface GithubViewer {
+  /** Current login; an account can be renamed. */
+  readonly login: string
+  /** Numeric account id, which never changes. */
+  readonly id: number
+}
+
 /**
- * Read the login of the account a token belongs to.
+ * Read the account a token belongs to.
  * @param host - GitHub host name.
  * @param token - OAuth access token.
  * @param environment - network and clock.
  * @param signal - cancellation.
- * @returns the account login.
- * @throws GithubAuthError `GITHUB_AUTH_REJECTED` when GitHub no longer accepts the token (revoked or expired).
+ * @returns the account login and id.
+ * @throws GithubAuthError `GITHUB_AUTH_REJECTED` only for HTTP 401, which means the token is revoked or expired;
+ *   `GITHUB_AUTH_REQUEST_FAILED` for rate limits, 403 (IP allow lists, abuse limits), and network failures, none of
+ *   which prove the token invalid; `GITHUB_AUTH_ABORTED` on cancellation.
  */
-export async function fetchViewerLogin(
+export async function fetchViewer(
   host: string, token: string, environment: DeviceFlowEnvironment, signal?: AbortSignal,
-): Promise<string> {
+): Promise<GithubViewer> {
   let response: Response
   try {
     response = await environment.fetch(apiUrl(host, '/user'), {
       headers: { accept: 'application/vnd.github+json', authorization: `Bearer ${token}` },
+      redirect: 'error',
       ...(signal === undefined ? {} : { signal }),
     })
   } catch (error) {
+    if (signal?.aborted === true) throw authError('GitHub sign-in check was cancelled.', 'GITHUB_AUTH_ABORTED', { cause: error })
     throw authError(`Could not reach ${host}.`, 'GITHUB_AUTH_REQUEST_FAILED', { cause: error })
   }
-  if (response.status === 401 || response.status === 403) {
-    throw authError('GitHub no longer accepts the stored sign-in.', 'GITHUB_AUTH_REJECTED')
-  }
+  if (response.status === 401) throw authError('GitHub no longer accepts the stored sign-in.', 'GITHUB_AUTH_REJECTED')
   if (!response.ok) throw authError(`GitHub answered HTTP ${response.status}.`, 'GITHUB_AUTH_REQUEST_FAILED')
   const parsed = viewerSchema.safeParse(await response.json().catch(() => undefined))
   if (!parsed.success) throw authError('GitHub answered an unexpected account response.', 'GITHUB_AUTH_BAD_RESPONSE')
-  return parsed.data.login
+  return parsed.data
 }

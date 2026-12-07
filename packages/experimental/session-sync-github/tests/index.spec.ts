@@ -19,7 +19,9 @@ it('provides the sign-in service with the documented defaults', async () => {
 })
 
 it('requires a client id and validates the host', () => {
+  // @ts-expect-error The test passes the configuration a user would write when forgetting the required field.
   expect(() => SessionSyncGithub.Config({})).toThrow()
   expect(() => SessionSyncGithub.Config({ clientId: 'x', host: 'not a host' })).toThrow()
-  expect(SessionSyncGithub.Config({ clientId: 'x' })).toEqual({ clientId: 'x', host: 'github.com', scope: 'repo' })
+  expect(() => SessionSyncGithub.Config({ clientId: 'x', repoName: 'bad/name' })).toThrow()
+  expect(SessionSyncGithub.Config({ clientId: 'x' })).toEqual({ clientId: 'x', host: 'github.com', scope: 'repo', repoName: 'deepseek-harness-sessions' })
 })

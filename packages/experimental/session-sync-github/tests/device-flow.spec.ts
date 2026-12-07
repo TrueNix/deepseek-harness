@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  fetchViewerLogin, GithubAuthError, pollAccessToken, requestDeviceCode,
+  fetchViewer, GithubAuthError, pollAccessToken, requestDeviceCode,
 } from '../src/device-flow.ts'
 import type { DeviceFlowEnvironment, DeviceFlowTarget } from '../src/device-flow.ts'
 
@@ -76,10 +76,23 @@ describe('requestDeviceCode', () => {
   })
 
   it('defaults the interval to five seconds and uses the Enterprise host', async () => {
-    const { environment, calls } = scripted([json({ ...codeBody, interval: undefined })])
+    const { environment, calls } = scripted([json({ ...codeBody, verification_uri: 'https://GHE.example.com/login/device', interval: undefined })])
     const code = await requestDeviceCode({ ...target, host: 'ghe.example.com' }, environment)
     expect(code.intervalSeconds).toBe(5)
     expect(calls[0]?.url).toBe('https://ghe.example.com/login/device/code')
+  })
+
+  it('refuses a verification address that leaves the host, is not HTTPS, or does not parse', async () => {
+    for (const address of ['https://evil.example/login/device', 'http://github.com/login/device', 'not a url']) {
+      const { environment } = scripted([json({ ...codeBody, verification_uri: address })])
+      await expectFailure(requestDeviceCode(target, environment), 'GITHUB_AUTH_BAD_RESPONSE', /verification address/)
+    }
+  })
+
+  it('never lets the poll interval fall below one second and does not follow redirects', async () => {
+    const { environment, calls } = scripted([json({ ...codeBody, interval: 0.001 })])
+    expect((await requestDeviceCode(target, environment)).intervalSeconds).toBe(1)
+    expect(calls[0]?.init?.redirect).toBe('error')
   })
 
   it('reports the error GitHub names for a refused client id', async () => {
@@ -127,13 +140,30 @@ describe('pollAccessToken', () => {
     expect(await pollAccessToken(target, issued(clock.now), environment)).toEqual({ accessToken: 'tok', scope: '' })
   })
 
-  it('slows down to the interval GitHub names, or by five seconds without one', async () => {
+  it('slows down by at least five seconds, using a longer interval GitHub names but never a shorter one', async () => {
     const named = scripted([json({ error: 'slow_down', interval: 20 }), json({ access_token: 't' })])
     await pollAccessToken(target, issued(named.clock.now), named.environment)
     expect(named.sleeps).toEqual([5000, 20_000])
+    const shorter = scripted([json({ error: 'slow_down', interval: 1 }), json({ access_token: 't' })])
+    await pollAccessToken(target, issued(shorter.clock.now), shorter.environment)
+    expect(shorter.sleeps).toEqual([5000, 10_000])
     const unnamed = scripted([json({ error: 'slow_down' }), json({ access_token: 't' })])
     await pollAccessToken(target, issued(unnamed.clock.now), unnamed.environment)
     expect(unnamed.sleeps).toEqual([5000, 10_000])
+  })
+
+  it('keeps waiting through network failures and server errors until the code expires', async () => {
+    const recovering = scripted([new Error('offline'), json({}, 503), json({ access_token: 'tok', scope: 'repo' })])
+    const { clock } = recovering
+    expect(await pollAccessToken(target, issued(clock.now), recovering.environment)).toEqual({ accessToken: 'tok', scope: 'repo' })
+    expect(recovering.sleeps).toEqual([5000, 5000, 5000])
+    const failing = scripted(Array.from({ length: 10 }, () => new Error('offline')))
+    await expectFailure(pollAccessToken(target, issued(failing.clock.now, 5, 12), failing.environment), 'GITHUB_AUTH_EXPIRED')
+  })
+
+  it('does not retry a response it cannot read', async () => {
+    const { environment, clock } = scripted([new Response('<html>')])
+    await expectFailure(pollAccessToken(target, issued(clock.now), environment), 'GITHUB_AUTH_BAD_RESPONSE')
   })
 
   it('stops at the expiry time without another request', async () => {
@@ -167,28 +197,40 @@ describe('pollAccessToken', () => {
   })
 })
 
-describe('fetchViewerLogin', () => {
-  it('reads the login with a bearer token, using the public API host', async () => {
-    const { environment, calls } = scripted([json({ login: 'octo' })])
-    expect(await fetchViewerLogin('github.com', 'tok', environment)).toBe('octo')
+describe('fetchViewer', () => {
+  it('reads the login and id with a bearer token, using the public API host and no redirects', async () => {
+    const { environment, calls } = scripted([json({ login: 'octo', id: 5 })])
+    expect(await fetchViewer('github.com', 'tok', environment)).toEqual({ login: 'octo', id: 5 })
     expect(calls[0]?.url).toBe('https://api.github.com/user')
     expect(new Headers(calls[0]?.init?.headers).get('authorization')).toBe('Bearer tok')
+    expect(calls[0]?.init?.redirect).toBe('error')
   })
 
   it('uses /api/v3 on an Enterprise host and forwards the signal', async () => {
     const controller = new AbortController()
-    const { environment, calls } = scripted([json({ login: 'octo' })])
-    await fetchViewerLogin('ghe.example.com', 'tok', environment, controller.signal)
+    const { environment, calls } = scripted([json({ login: 'octo', id: 5 })])
+    await fetchViewer('ghe.example.com', 'tok', environment, controller.signal)
     expect(calls[0]?.url).toBe('https://ghe.example.com/api/v3/user')
     expect(calls[0]?.init?.signal).toBe(controller.signal)
   })
 
-  it('maps an unaccepted token, other statuses, transport failures, and bad bodies to coded errors', async () => {
-    await expect(fetchViewerLogin('github.com', 't', scripted([json({}, 401)]).environment)).rejects.toMatchObject({ code: 'GITHUB_AUTH_REJECTED' })
-    await expect(fetchViewerLogin('github.com', 't', scripted([json({}, 403)]).environment)).rejects.toMatchObject({ code: 'GITHUB_AUTH_REJECTED' })
-    await expect(fetchViewerLogin('github.com', 't', scripted([json({}, 502)]).environment)).rejects.toMatchObject({ code: 'GITHUB_AUTH_REQUEST_FAILED' })
-    await expect(fetchViewerLogin('github.com', 't', scripted([new Error('offline')]).environment)).rejects.toMatchObject({ code: 'GITHUB_AUTH_REQUEST_FAILED' })
-    await expect(fetchViewerLogin('github.com', 't', scripted([new Response('nope')]).environment)).rejects.toMatchObject({ code: 'GITHUB_AUTH_BAD_RESPONSE' })
-    await expect(fetchViewerLogin('github.com', 't', scripted([json({ id: 1 })]).environment)).rejects.toMatchObject({ code: 'GITHUB_AUTH_BAD_RESPONSE' })
+  it('treats only HTTP 401 as an invalid token; limits, 403 and outages do not prove it invalid', async () => {
+    const run = async (response: Response | Error): Promise<string> => {
+      const error = await fetchViewer('github.com', 't', scripted([response]).environment).then(() => undefined, (reason: unknown) => reason)
+      return (error as GithubAuthError).code
+    }
+    expect(await run(json({}, 401))).toBe('GITHUB_AUTH_REJECTED')
+    expect(await run(json({}, 403))).toBe('GITHUB_AUTH_REQUEST_FAILED')
+    expect(await run(json({}, 429))).toBe('GITHUB_AUTH_REQUEST_FAILED')
+    expect(await run(json({}, 502))).toBe('GITHUB_AUTH_REQUEST_FAILED')
+    expect(await run(new Error('offline'))).toBe('GITHUB_AUTH_REQUEST_FAILED')
+    expect(await run(new Response('nope'))).toBe('GITHUB_AUTH_BAD_RESPONSE')
+    expect(await run(json({ login: 'octo' }))).toBe('GITHUB_AUTH_BAD_RESPONSE')
+  })
+
+  it('reports a cancelled check as cancelled', async () => {
+    const controller = new AbortController()
+    controller.abort()
+    await expectFailure(fetchViewer('github.com', 't', scripted([new Error('aborted')]).environment, controller.signal), 'GITHUB_AUTH_ABORTED')
   })
 })
