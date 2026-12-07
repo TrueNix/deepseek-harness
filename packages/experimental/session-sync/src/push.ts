@@ -40,10 +40,14 @@ export type SessionOutcome =
 export interface PushReport {
   /** Outcome per session the pass examined; sessions whose local revision did not change are not listed. */
   readonly sessions: readonly SessionOutcome[]
-  /** Events uploaded. */
+  /** Events uploaded, or that an upload would send in a dry run. */
   readonly events: number
-  /** Commits made. */
+  /** Commits made, or that an upload would make in a dry run. */
   readonly commits: number
+  /** Bytes of compressed segments and manifests sent, or that an upload would send in a dry run. */
+  readonly bytes: number
+  /** Whether the pass only planned: nothing was stored and no revision was remembered. */
+  readonly dryRun: boolean
 }
 
 /** The dependencies of a pusher. */
@@ -83,20 +87,21 @@ export class SessionPusher {
   /**
    * Run one pass: flush local sessions and upload what the remote lacks.
    * @param signal - cancellation.
+   * @param dryRun - plan the upload and report its size without storing anything.
    * @returns the report.
    * @throws SyncRemoteConflictError when the remote kept changing for every retry.
    */
-  async pushOnce(signal?: AbortSignal): Promise<PushReport> {
+  async pushOnce(signal?: AbortSignal, dryRun = false): Promise<PushReport> {
     for (let attempt = 0; ; attempt += 1) {
       try {
-        return await this.pass(signal)
+        return await this.pass(signal, dryRun)
       } catch (error) {
         if (!(error instanceof SyncRemoteConflictError) || attempt >= this.options.limits.conflictRetries) throw error
       }
     }
   }
 
-  private async pass(signal?: AbortSignal): Promise<PushReport> {
+  private async pass(signal: AbortSignal | undefined, dryRun: boolean): Promise<PushReport> {
     const { persistence, deviceId } = this.options
     // Reads see events that are only buffered; flushing first means nothing is uploaded that a crash could lose locally.
     await persistence.flush()
@@ -121,14 +126,16 @@ export class SessionPusher {
       revisionOf.set(id, snapshot.revision)
     }
     const batches = this.group(units)
-    for (const batch of batches) {
-      await this.options.remote.commit(this.filesOf(batch), `Sync ${new Set(batch.map(unit => unit.id)).size} session(s) from ${deviceId}`, signal)
+    if (!dryRun) {
+      for (const batch of batches) {
+        await this.options.remote.commit(this.filesOf(batch), `Sync ${new Set(batch.map(unit => unit.id)).size} session(s) from ${deviceId}`, signal)
+      }
+      // After a failed pass nothing is cached, so the next pass reads each manifest again and finds what was committed.
+      for (const [id, revision] of revisionOf) this.revisions.set(id, revision)
     }
-    // After a failed pass nothing is cached, so the next pass reads each manifest again and finds what was committed.
-    for (const [id, revision] of revisionOf) this.revisions.set(id, revision)
     let events = 0
     for (const outcome of outcomes) if (outcome.status === 'pushed') events += outcome.events
-    return { sessions: outcomes, events, commits: batches.length }
+    return { sessions: outcomes, events, commits: batches.length, bytes: units.reduce((sum, unit) => sum + unit.bytes, 0), dryRun }
   }
 
   /** The set of session directories on the remote, listed at most once per pass and only when a session needs it. */

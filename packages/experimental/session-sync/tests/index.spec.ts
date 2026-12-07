@@ -46,6 +46,15 @@ it('uploads on demand and reports the pass in its status', async () => {
   expect(status.lastError).toBeUndefined()
 })
 
+it('previews an upload without storing it or touching the status', async () => {
+  const { ctx, remote } = await compose()
+  const preview = await ctx.sessionSync.preview()
+  expect(preview).toMatchObject({ dryRun: true, events: 1 })
+  expect(remote.files.size).toBe(0)
+  expect(ctx.sessionSync.status().lastSuccess).toBeUndefined()
+  expect(await ctx.sessionSync.syncNow()).toMatchObject({ dryRun: false, events: 1, bytes: preview.bytes })
+})
+
 it('lets a second call join the pass already running', async () => {
   const { ctx, remote } = await compose()
   const first = ctx.sessionSync.syncNow()
@@ -109,6 +118,6 @@ it('refuses limits that are not positive integers', async () => {
 
 it('has the documented defaults', () => {
   expect(SessionSync.Config({})).toEqual({
-    autoSync: true, intervalMs: 60_000, maxSegmentEvents: 2_000, maxCommitBytes: 20 * 1024 * 1024, conflictRetries: 3,
+    autoSync: false, intervalMs: 60_000, maxSegmentEvents: 2_000, maxCommitBytes: 20 * 1024 * 1024, conflictRetries: 3,
   })
 })

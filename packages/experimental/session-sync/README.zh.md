@@ -41,11 +41,12 @@ kind: "package-reference"
 | `conflictRetries` | `3` | 远端在同步期间发生变化后重新开始的次数 |
 
 ```ts
+const plan = await ctx.sessionSync.preview()    // dry run: events, bytes, and commits an upload would send; stores nothing
 const report = await ctx.sessionSync.syncNow()  // joins a running pass; resolves with the per-session outcomes
 ctx.sessionSync.status()                        // { deviceId, running, lastSuccess?, lastError? }
 ```
 
-同步失败时抛出提供方的错误，远端持续变化时抛出 `SYNC_REMOTE_CONFLICT`。自动同步从不抛出错误；其失败记录在带稳定 `code` 的 `status().lastError` 中。
+`preview()` 只规划同步而不写入，且从不并入正在运行的上传。`autoSync` 默认关闭，因此仅挂载插件不会上传任何内容。同步失败时抛出提供方的错误，远端持续变化时抛出 `SYNC_REMOTE_CONFLICT`。自动同步从不抛出错误；其失败记录在带稳定 `code` 的 `status().lastError` 中。
 
 <a id="understand-the-implementation"></a>
 ## 理解实现
@@ -71,7 +72,7 @@ ctx.sessionSync.status()                        // { deviceId, running, lastSucc
 
 - **仅推送** — 将会话拉取到其他设备、租约接管以及分叉历史的 fork 导入尚未实现。
 - **会话未脱敏上传** — 事件按存储原样离开设备；脱敏与分段加密开关尚未实现。
-- **没有试运行** — 首次同步会上传所有现有会话，不会先预览数量和大小。
+- **预览仅供参考** — `preview()` 只报告某一时刻的大小，并不会让首次上传等待用户阅读；登录界面必须在启用 `autoSync` 之前调用它。
 - **提交按顺序进行** — 一次同步每次只提交一批，积压很大时较慢。
 
 <a id="dev-note"></a>

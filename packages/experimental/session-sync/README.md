@@ -41,11 +41,12 @@ Mount the plugin after `sessionPersistence`, a remote provider, and the credenti
 | `conflictRetries` | `3` | Times a pass starts over after the remote changed under it |
 
 ```ts
+const plan = await ctx.sessionSync.preview()    // dry run: events, bytes, and commits an upload would send; stores nothing
 const report = await ctx.sessionSync.syncNow()  // joins a running pass; resolves with the per-session outcomes
 ctx.sessionSync.status()                        // { deviceId, running, lastSuccess?, lastError? }
 ```
 
-A failed pass throws the provider's error, or `SYNC_REMOTE_CONFLICT` when the remote kept changing. Automatic passes never throw; their failure appears in `status().lastError` with a stable `code`.
+`preview()` plans a pass without writing and is never joined to a running upload. `autoSync` is off by default, so mounting the plugin alone uploads nothing. A failed pass throws the provider's error, or `SYNC_REMOTE_CONFLICT` when the remote kept changing. Automatic passes never throw; their failure appears in `status().lastError` with a stable `code`.
 
 <a id="understand-the-implementation"></a>
 ## Understand the implementation
@@ -71,7 +72,7 @@ This package changes no model request tokens or reusable prefixes.
 
 - **Push only** — pulling sessions to another device, lease takeover, and fork-import of diverged histories are not built.
 - **Sessions upload unredacted** — events leave the device exactly as stored; the redaction and segment encryption toggles are not built.
-- **No dry run** — the first pass uploads every existing session without a preview of its count and size.
+- **Preview is advisory** — `preview()` reports sizes at one moment, and nothing makes the first upload wait for the user to read it; the sign-in UI must call it before enabling `autoSync`.
 - **Sequential commits** — a pass commits one batch at a time, so a large backlog is slow.
 
 <a id="dev-note"></a>

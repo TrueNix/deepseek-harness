@@ -42,6 +42,13 @@ export interface SessionSync {
    * @throws the failure of the pass, for example `SYNC_REMOTE_CONFLICT` or a provider error.
    */
   syncNow(signal?: AbortSignal): Promise<PushReport>
+  /**
+   * Plan a push pass without storing anything: how many events, bytes, and commits an upload would send. Does not join
+   * or block a running pass, and a later pass uploads exactly what a preview reported, plus anything added since.
+   * @param signal - cancels the preview.
+   * @returns the report, with `dryRun` set.
+   */
+  preview(signal?: AbortSignal): Promise<PushReport>
   /** @returns the state after the passes so far. */
   status(): SessionSyncStatus
 }
@@ -73,7 +80,7 @@ export interface Config {
 }
 
 export const Config: z<Config> = z.object({
-  autoSync: z.boolean().default(true),
+  autoSync: z.boolean().default(false),
   intervalMs: z.number().default(60_000),
   maxSegmentEvents: z.number().default(2_000),
   maxCommitBytes: z.number().default(20 * 1024 * 1024),
@@ -128,6 +135,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
 
   ctx.provide('sessionSync', {
     syncNow: signal => run(signal),
+    preview: signal => pusher.pushOnce(signal ?? lifetime.signal, true),
     status: () => ({
       deviceId, running: running !== undefined,
       ...(lastSuccess === undefined ? {} : { lastSuccess }),

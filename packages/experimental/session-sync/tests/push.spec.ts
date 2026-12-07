@@ -78,13 +78,26 @@ describe('SessionPusher', () => {
     expect(f.remote.commits[0]?.paths).toEqual(expect.arrayContaining([manifest?.segments[0]?.path, manifestPath('s1')]))
   })
 
+  it('plans a dry run without storing anything or remembering revisions', async () => {
+    const f = await fixture()
+    await f.write('s1', 0, 3)
+    const pusher = f.pusher()
+    const preview = await pusher.pushOnce(undefined, true)
+    expect(preview).toMatchObject({ dryRun: true, events: 3, commits: 1, sessions: [{ id: 's1', status: 'pushed', events: 3 }] })
+    expect(preview.bytes).toBeGreaterThan(0)
+    expect(f.remote.commits).toEqual([])
+    const real = await pusher.pushOnce()
+    expect(real).toMatchObject({ dryRun: false, events: 3, bytes: preview.bytes })
+    expect(f.remote.commits).toHaveLength(1)
+  })
+
   it('does nothing and makes no network request for a session whose revision did not change', async () => {
     const f = await fixture()
     await f.write('s1', 0, 2)
     const pusher = f.pusher()
     await pusher.pushOnce()
     const requests = f.remote.listings + f.remote.reads + f.remote.commits.length
-    expect(await pusher.pushOnce()).toEqual({ sessions: [], events: 0, commits: 0 })
+    expect(await pusher.pushOnce()).toEqual({ sessions: [], events: 0, commits: 0, bytes: 0, dryRun: false })
     expect(f.remote.listings + f.remote.reads + f.remote.commits.length).toBe(requests)
   })
 
