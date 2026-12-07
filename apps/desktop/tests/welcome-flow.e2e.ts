@@ -7,7 +7,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { DesktopHostProcess } from '../src/host-process.ts'
-import { desktopClientMetadata } from '../src/client-metadata.ts'
+import { desktopClientMetadata, desktopClientPlatform } from '../src/client-metadata.ts'
+import { desktopClientHeaders } from '@deepseek-ai/dsh-deepseek-account/client-metadata'
 import { connectDesktopWelcome, type DesktopWelcomeBackend } from '../src/welcome-backend.ts'
 import { builtHost, prepareDesktopHome } from './harness.ts'
 
@@ -20,7 +21,7 @@ async function mockPlatform() {
   const server = createServer((req, res) => {
     // The real Host composition identifies every Platform request with the five client headers.
     const expected = {
-      'x-client-bundle-id': '', 'x-client-platform': process.platform === 'win32' ? 'desktop-win' : 'desktop-mac',
+      'x-client-bundle-id': '', 'x-client-platform': desktopClientHeaders(desktopClientPlatform())['x-client-platform'],
       'x-client-version': '1.2.3', 'x-client-locale': 'en_US',
       'x-client-timezone-offset': String(-new Date().getTimezoneOffset() * 60),
     }
@@ -82,7 +83,7 @@ describe.skipIf(!existsSync(builtHost))('built Desktop welcome flow', () => {
       const nodeBin = join(root, 'runtime/primary-runtime/dependencies/node/bin')
       mkdirSync(nodeBin, { recursive: true })
       cpSync(process.execPath, join(nodeBin, process.platform === 'win32' ? 'node.exe' : 'node'))
-      const desktopPlatform = process.platform === 'win32' ? 'win32' : 'darwin'
+      const desktopPlatform = desktopClientPlatform()
       writeFileSync(join(paths.profile, 'cordis.patch.yml'), `- id: webserver\n  config:\n    host: 127.0.0.1\n    port: 0\n- id: deepseek-account\n  config:\n    desktopPlatform: ${desktopPlatform}\n    platformOrigin: ${platform.origin}\n    harnessOrigin: ${platform.origin}\n    allowLoopbackHttp: true\n    requestHeaders:\n      Cookie: test_gate=synthetic\n`)
       let backend: DesktopWelcomeBackend
       let hostOrigin = ''

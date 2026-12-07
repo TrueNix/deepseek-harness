@@ -1157,7 +1157,7 @@ export interface Config {
   /** Harness API origin for account notifications. */
   harnessOrigin?: string
   /** Native desktop identity for Host API and embedded Platform requests; null identifies the client as web. */
-  desktopPlatform?: 'darwin' | 'win32' | null
+  desktopPlatform?: DesktopClientPlatform | null
   /** Optional frontend deployment selector for embedded Usage and Top-up pages. */
   embeddedPageDist?: string
   /** Exact HTTP(S) origin allowed to receive account tokens for inference and files. */
@@ -1183,6 +1183,9 @@ export interface Config {
   /** Upper bound for the entire local attempt, even if the server advertises a longer TTL. */
   attemptTimeoutMs?: number
 }
+
+/** Operating system of a native desktop client, as Node's `process.platform` names it. */
+export type DesktopClientPlatform = 'darwin' | 'win32' | 'linux'
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-deepseek-account -->
 

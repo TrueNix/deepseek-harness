@@ -1,5 +1,9 @@
 /** Platform client identity headers and deployment cookies. */
+import { assertNever } from '@deepseek-ai/dsh-util-values'
 import type { AccountClientMetadata } from './types.ts'
+
+/** Operating system of a native desktop client, as Node's `process.platform` names it. */
+export type DesktopClientPlatform = 'darwin' | 'win32' | 'linux'
 
 /** Merge Cookie header pairs by case-sensitive name, retaining unrelated cookies.
  * @param base - existing request cookies.
@@ -23,9 +27,14 @@ export function mergePlatformCookies(base: string, override: string): string {
  * @param platform - Operating system supplied by the desktop composition.
  * @returns Platform request headers shared by account and update-policy clients.
  */
-export function desktopClientHeaders(platform: 'darwin' | 'win32' | null): Record<string, string> {
-  if (platform === null) return {}
-  return { 'x-client-platform': platform === 'win32' ? 'desktop-win' : 'desktop-mac' }
+export function desktopClientHeaders(platform: DesktopClientPlatform | null): Record<string, string> {
+  switch (platform) {
+    case null: return {}
+    case 'darwin': return { 'x-client-platform': 'desktop-mac' }
+    case 'win32': return { 'x-client-platform': 'desktop-win' }
+    case 'linux': return { 'x-client-platform': 'desktop-linux' }
+    default: return assertNever(platform, 'desktop client platform')
+  }
 }
 
 /**
@@ -34,7 +43,7 @@ export function desktopClientHeaders(platform: 'darwin' | 'win32' | null): Recor
  * @param client - identity of the requesting UI for this call.
  * @returns the five client headers; the bundle ID is intentionally empty.
  */
-export function platformClientHeaders(platform: 'darwin' | 'win32' | null, client: AccountClientMetadata): Record<string, string> {
+export function platformClientHeaders(platform: DesktopClientPlatform | null, client: AccountClientMetadata): Record<string, string> {
   return {
     'x-client-bundle-id': '',
     'x-client-platform': 'web',

@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { desktopClientMetadata, desktopClientVersion } from '../src/client-metadata.ts'
+import { desktopClientMetadata, desktopClientPlatform, desktopClientVersion } from '../src/client-metadata.ts'
 
 afterEach(() => { vi.unstubAllEnvs() })
 
@@ -15,4 +15,9 @@ it('refuses a build that carries no client version instead of guessing one', () 
   expect(() => desktopClientVersion()).toThrow(/DSH_CLIENT_VERSION/)
   vi.stubEnv('DSH_CLIENT_VERSION', '')
   expect(() => desktopClientMetadata('en')).toThrow(/DSH_CLIENT_VERSION/)
+})
+
+it('reports each shipped operating system and refuses any other', () => {
+  for (const platform of ['darwin', 'win32', 'linux'] as const) expect(desktopClientPlatform(platform)).toBe(platform)
+  expect(() => desktopClientPlatform('freebsd')).toThrow(/unsupported platform freebsd/)
 })
