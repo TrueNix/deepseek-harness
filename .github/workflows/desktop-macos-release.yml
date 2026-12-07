@@ -1,0 +1,75 @@
+name: Desktop macOS Release (DMG)
+
+# Builds the unsigned (ad-hoc signed) macOS arm64 DMG and attaches it to the
+# same GitHub release the Linux workflow publishes. No update feed is embedded:
+# macOS auto-update needs a Developer ID signature and a zip artifact, so
+# installed copies are updated by downloading the newest DMG.
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      build_version:
+        description: 'Build version, must extend the product version (e.g. 0.2.3-alpha.3.20261201.1); empty = product version'
+        type: string
+        default: ''
+        required: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: macos-desktop-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: macos-14
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - name: Install locked dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Package unsigned macOS arm64 DMG
+        env:
+          DSH_DESKTOP_UNSIGNED: '1'
+          DSH_DESKTOP_UPDATE_CHANNEL: stable
+          DSH_TELEMETRY_DISABLED: '1'
+        run: >-
+          pnpm run package:desktop:mac:arm64:unsigned
+          ${{ inputs.build_version != '' && format('--build-version {0}', inputs.build_version) || '' }}
+      - name: Locate DMG
+        id: dmg
+        run: |
+          set -euo pipefail
+          DMG=$(find apps/desktop/.desktop-build -name 'deepseek-harness-*-mac-arm64-unsigned.dmg' -print0 | xargs -0 ls -t | head -1)
+          [ -n "$DMG" ] || { echo "no unsigned DMG found"; exit 1; }
+          VERSION=$(basename "$DMG" | sed -E 's/^deepseek-harness-(.+)-mac-arm64-unsigned\.dmg$/\1/')
+          echo "dmg=$DMG" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+      - name: Verify no update feed is embedded
+        run: |
+          set -euo pipefail
+          if find apps/desktop/.desktop-build -name app-update.yml | grep -q .; then
+            echo "unexpected app-update.yml in unsigned macOS build"; exit 1
+          fi
+      - name: Publish GitHub release asset
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          VERSION="${{ steps.dmg.outputs.version }}"
+          DMG="${{ steps.dmg.outputs.dmg }}"
+          NOTES="Unsigned macOS arm64 DMG (ad-hoc signed, no auto-update). Community port based on deepseek-ai/deepseek-harness discussion #14097."
+          gh release upload "v$VERSION" "$DMG" --repo TrueNix/deepseek-harness --clobber \
+            || gh release create "v$VERSION" "$DMG" \
+              --repo TrueNix/deepseek-harness \
+              --title "DeepSeek Harness $VERSION" \
+              --notes "$NOTES"
+          echo "Release: https://github.com/TrueNix/deepseek-harness/releases/tag/v$VERSION"
