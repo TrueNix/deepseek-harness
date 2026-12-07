@@ -4289,6 +4289,54 @@ export interface Config {
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-session-reference -->
 
+<!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-session-sync -->
+<a id="deepseek-aidsh-session-sync"></a>
+
+## `@deepseek-ai/dsh-session-sync`
+
+- `inject`: `sessionPersistence` · `sessionSyncRemote` · `credentials`
+- `source`: [`packages/experimental/session-sync/src/index.ts:69`](../packages/experimental/session-sync/src/index.ts)
+
+```ts config-catalog
+/** Timer and size limits. */
+export interface Config {
+  /** Whether a timer runs a pass every `intervalMs`; with `false`, only `syncNow()` runs one. */
+  autoSync?: boolean
+  /** Milliseconds between timed passes. */
+  intervalMs?: number
+  /** Most events in one segment. */
+  maxSegmentEvents?: number
+  /** Most bytes of segments and manifests in one commit. */
+  maxCommitBytes?: number
+  /** Times a pass starts over after the remote changed under it. */
+  conflictRetries?: number
+}
+```
+<!-- END GENERATED config-catalog:@deepseek-ai/dsh-session-sync -->
+
+<!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-session-sync-github -->
+<a id="deepseek-aidsh-session-sync-github"></a>
+
+## `@deepseek-ai/dsh-session-sync-github`
+
+- `inject`: `credentials`
+- `source`: [`packages/experimental/session-sync-github/src/index.ts:34`](../packages/experimental/session-sync-github/src/index.ts)
+
+```ts config-catalog
+/** GitHub host, OAuth app, and requested scopes. */
+export interface Config {
+  /** Client id of the GitHub OAuth app with the device flow enabled; required, not a secret. */
+  clientId: string
+  /** GitHub host: `github.com`, or a GitHub Enterprise Server host name. */
+  host?: string
+  /** Space-separated OAuth scopes; `repo` reads and writes the private sync repository. */
+  scope?: string
+  /** Preferred name of the private sync repository, created in the signed-in account on first use. */
+  repoName?: string
+}
+```
+<!-- END GENERATED config-catalog:@deepseek-ai/dsh-session-sync-github -->
+
 <!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-session-telemetry-otel -->
 <a id="deepseek-aidsh-session-telemetry-otel"></a>
 

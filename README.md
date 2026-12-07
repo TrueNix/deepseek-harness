@@ -62,7 +62,7 @@ For agents, follow [AGENTS.md](AGENTS.md).
 
 This fork publishes an unsigned Linux x64 AppImage with a GitHub-hosted update channel. The packaged app checks `https://github.com/TrueNix/deepseek-harness/releases/latest/download/stable-linux.yml` and self-updates from GitHub Releases.
 
-- Install: download the newest `deepseek-harness-*-linux-x64-unsigned.AppImage` from [Releases](https://github.com/TrueNix/deepseek-harness/releases/latest), `chmod +x` it, and run it (or `--appimage-extract-and-run` without FUSE).
+- Install: download the newest `deepseek-harness-*-linux-x86_64-unsigned.AppImage` from [Releases](https://github.com/TrueNix/deepseek-harness/releases/latest), `chmod +x` it, and run it (or `--appimage-extract-and-run` without FUSE).
 - Build + publish: tag `v*` or dispatch the `Desktop Linux Release (AppImage)` workflow; the build embeds the feed URL, verifies it, and uploads the AppImage and `stable-linux.yml` as release assets.
 - macOS (Apple Silicon): the `Desktop macOS Release (DMG)` workflow attaches an unsigned, ad-hoc-signed `deepseek-harness-*-mac-arm64-unsigned.dmg` to the same release. It has no auto-update; download the newest DMG to upgrade. On first launch, right-click the app and choose Open, or run `xattr -cr /Applications/DeepSeek\ Harness.app` to clear the quarantine flag.
 - Packaging port based on [discussion #14097](https://github.com/deepseek-ai/deepseek-harness/discussions/14097) by cs-ai-li. Builds are unsigned; verify them yourself.
