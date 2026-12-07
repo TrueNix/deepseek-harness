@@ -1,0 +1,62 @@
+name: Sync fork with upstream
+
+# Rebases this fork's master onto deepseek-ai/deepseek-harness master and
+# force-pushes with lease. On a rebase conflict nothing is pushed and an issue
+# is opened.
+#
+# Upstream changes often touch .github/workflows, and the default GITHUB_TOKEN
+# cannot push workflow-file changes. Add a repository secret SYNC_TOKEN: a
+# personal access token with `repo` and `workflow` scopes.
+
+on:
+  schedule:
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  issues: write
+
+concurrency:
+  group: sync-upstream
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    if: github.repository == 'TrueNix/deepseek-harness'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: master
+          fetch-depth: 0
+          token: ${{ secrets.SYNC_TOKEN || github.token }}
+      - name: Rebase onto upstream
+        id: rebase
+        run: |
+          set -euo pipefail
+          git config user.name "fork-sync[bot]"
+          git config user.email "fork-sync@users.noreply.github.com"
+          git config rerere.enabled true
+          git remote add upstream https://github.com/deepseek-ai/deepseek-harness.git
+          git fetch upstream master
+          BEHIND=$(git rev-list --count HEAD..upstream/master)
+          echo "behind=$BEHIND" >> "$GITHUB_OUTPUT"
+          [ "$BEHIND" -gt 0 ] || { echo "Already up to date"; exit 0; }
+          if git rebase upstream/master; then
+            echo "conflict=false" >> "$GITHUB_OUTPUT"
+          else
+            git rebase --abort
+            echo "conflict=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Push
+        if: steps.rebase.outputs.behind != '0' && steps.rebase.outputs.conflict == 'false'
+        run: git push --force-with-lease=master:"$(git rev-parse origin/master)" origin master
+      - name: Report conflict
+        if: steps.rebase.outputs.conflict == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh issue create --repo "$GITHUB_REPOSITORY" \
+            --title "Upstream sync: rebase conflict" \
+            --body "Rebasing master onto deepseek-ai/deepseek-harness master conflicted (${{ steps.rebase.outputs.behind }} commits behind). Resolve locally: git fetch upstream && git rebase upstream/master, then git push --force-with-lease origin master. Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
