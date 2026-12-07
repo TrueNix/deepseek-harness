@@ -8,7 +8,7 @@ description: "Linux 上的 Desktop 现在向 DeepSeek Platform 标识为 desktop
 
 ## 变更
 
-`deepseek-account` 插件的 `desktopPlatform` 键此前只接受 `darwin`、`win32` 或 `null`，Desktop profile 在 Linux 上将其设为 `null`。因此 Linux Desktop 在 Host 账户请求中发送 `x-client-platform: web`，在内嵌的登录、用量和充值页面中发送 `x-client-platform: desktop-mac`。现在 `desktopPlatform` 也接受 `linux`，Desktop profile 在 Linux 上设置该值，两条路径都发送 `x-client-platform: desktop-linux`。受影响的是 Linux Desktop 用户，以及读取 `x-client-platform` 的 Platform 服务运营方。
+`deepseek-account` 插件的 `desktopPlatform` 键此前只接受 `darwin`、`win32` 或 `null`，Desktop profile 在 Linux 上将其设为 `null`。因此 Linux Desktop 在 Host 账户请求中发送 `x-client-platform: web`，在内嵌的登录、用量和充值页面中发送 `x-client-platform: desktop-mac`。现在 `desktopPlatform` 也接受 `linux`，Desktop profile 在 Linux 上设置该值，两条路径都发送 `x-client-platform: desktop-linux`。此前在到达 feed 前就失败的 Linux 更新 feed 请求现在也发送 `desktop-linux`。受影响的是 Linux Desktop 用户，以及读取 `x-client-platform` 的 Platform 服务运营方。
 
 ## 迁移
 

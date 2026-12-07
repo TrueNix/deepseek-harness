@@ -52,8 +52,15 @@ describe('desktop feed metadata headers', () => {
     })
   })
 
+  it('identifies Linux feed requests as desktop-linux', () => {
+    expect(buildDesktopFeedHeaders({
+      configVersion: '1', channel: 'stable', channelSource: 'default', clientVersion: '0.2.3-alpha.3',
+      bundledDshVersion: '0.2.3-alpha.3', platform: 'linux', arch: 'x64',
+    }, 'aaaaaaaa-bbbb-5ccc-8ddd-eeeeeeeeeeee')['x-client-platform']).toBe('desktop-linux')
+  })
+
   it('rejects unsupported platforms and architectures instead of guessing wire names', () => {
-    expect(() => resolveDesktopFeedPlatform('linux')).toThrow(/unsupported feed platform linux/u)
+    expect(() => resolveDesktopFeedPlatform('freebsd')).toThrow(/unsupported feed platform freebsd/u)
     expect(() => resolveDesktopFeedArch('ia32')).toThrow(/unsupported feed architecture ia32/u)
   })
 

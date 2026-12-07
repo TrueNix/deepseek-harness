@@ -16,6 +16,21 @@ import { discardDesktopUpdate } from './updates/electron-updater/discard.ts'
 
 const { autoUpdater } = electronUpdater
 
+/**
+ * Decide whether this process can update itself from its packaged feed.
+ * @param packaged - Whether Electron runs a packaged build.
+ * @param resources - Packaged resources directory holding `app-update.yml`.
+ * @param platform - Host operating system.
+ * @param env - Process environment; on Linux only an AppImage launch sets `APPIMAGE`, the file electron-updater replaces.
+ * @returns true when a feed is packaged and, on Linux, the process runs from an AppImage.
+ */
+export function desktopUpdateSourcePresent(
+  packaged: boolean, resources: string, platform: NodeJS.Platform, env: NodeJS.ProcessEnv,
+): boolean {
+  if (!packaged || !existsSync(join(resources, 'app-update.yml'))) return false
+  return platform !== 'linux' || (env.APPIMAGE !== undefined && env.APPIMAGE !== '')
+}
+
 /** Owns one updater target until its download and installation settle. */
 export class DesktopUpdateCoordinator {
   private current: DesktopUpdateState = { phase: 'idle' }
@@ -64,7 +79,8 @@ export class DesktopUpdateCoordinator {
     private readonly publish: (state: DesktopUpdateState) => DesktopUpdateState,
     private readonly beforeRestart: () => Promise<boolean>,
     private readonly updater: AppUpdater = autoUpdater,
-    private readonly enabled: () => boolean = () => app.isPackaged && existsSync(join(process.resourcesPath, 'app-update.yml')),
+    private readonly enabled: () => boolean = () =>
+      desktopUpdateSourcePresent(app.isPackaged, process.resourcesPath, process.platform, process.env),
     private readonly currentVersion: () => string = () => app.getVersion(),
     private readonly downloadResult?: (success: boolean, reason?: string) => void,
     private channel: DesktopUpdateChannel = 'nightly',

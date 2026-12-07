@@ -8,7 +8,7 @@ English | [中文](guide.zh.md)
 
 ## Change
 
-The `deepseek-account` plugin's `desktopPlatform` key previously accepted only `darwin`, `win32`, or `null`, and the Desktop profile set it to `null` on Linux. Linux Desktop therefore sent `x-client-platform: web` on Host account requests and `x-client-platform: desktop-mac` on the embedded sign-in, Usage, and Top-up pages. `desktopPlatform` now also accepts `linux`, the Desktop profile sets it on Linux, and both paths send `x-client-platform: desktop-linux`. This affects Linux Desktop users and operators of Platform services that read `x-client-platform`.
+The `deepseek-account` plugin's `desktopPlatform` key previously accepted only `darwin`, `win32`, or `null`, and the Desktop profile set it to `null` on Linux. Linux Desktop therefore sent `x-client-platform: web` on Host account requests and `x-client-platform: desktop-mac` on the embedded sign-in, Usage, and Top-up pages. `desktopPlatform` now also accepts `linux`, the Desktop profile sets it on Linux, and both paths send `x-client-platform: desktop-linux`. Linux update feed requests, which previously failed before reaching the feed, also send `desktop-linux`. This affects Linux Desktop users and operators of Platform services that read `x-client-platform`.
 
 ## Migration
 

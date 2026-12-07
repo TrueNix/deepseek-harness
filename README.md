@@ -65,7 +65,7 @@ channel. The packaged app checks
 `https://github.com/TrueNix/deepseek-harness/releases/latest/download/stable-linux.yml`
 and self-updates from GitHub Releases.
 
-- Install: download the newest `deepseek-harness-*-linux-x64-unsigned.AppImage`
+- Install: download the newest `deepseek-harness-*-linux-x86_64-unsigned.AppImage`
   from [Releases](https://github.com/TrueNix/deepseek-harness/releases/latest),
   `chmod +x` it, and run it (or `--appimage-extract-and-run` without FUSE).
 - Build + publish: tag `v*` or dispatch the `Desktop Linux Release (AppImage)`

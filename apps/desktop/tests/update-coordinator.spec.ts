@@ -12,7 +12,7 @@ vi.mock('electron-updater', () => ({
   default: { autoUpdater: { autoDownload: true, autoInstallOnAppQuit: true } },
 }))
 
-const { DesktopUpdateCoordinator } = await import('../src/update-coordinator.ts')
+const { DesktopUpdateCoordinator, desktopUpdateSourcePresent } = await import('../src/update-coordinator.ts')
 
 describe('desktop release metadata', () => {
   it('accepts one exact release identity for Electron and dsh', () => {
@@ -448,4 +448,25 @@ it('does not diagnose a filesystem cause from error wording alone', async () => 
   await f.coordinator.check()
   f.downloadUpdate.mockRejectedValueOnce(new Error('ENOSPC or EACCES in a remote response'))
   expect((await f.coordinator.download('1.1.0-rc.2')).downloadFailure).toBeUndefined()
+})
+
+describe('desktop update source', () => {
+  it('requires a packaged feed and, on Linux, an AppImage launch', async () => {
+    const { mkdtemp, rm, writeFile } = await import('node:fs/promises')
+    const { tmpdir } = await import('node:os')
+    const { join } = await import('node:path')
+    const resources = await mkdtemp(join(tmpdir(), 'desktop-update-source-'))
+    try {
+      expect(desktopUpdateSourcePresent(true, resources, 'darwin', {})).toBe(false)
+      await writeFile(join(resources, 'app-update.yml'), 'provider: generic\n')
+      expect(desktopUpdateSourcePresent(false, resources, 'darwin', {})).toBe(false)
+      expect(desktopUpdateSourcePresent(true, resources, 'darwin', {})).toBe(true)
+      expect(desktopUpdateSourcePresent(true, resources, 'win32', {})).toBe(true)
+      expect(desktopUpdateSourcePresent(true, resources, 'linux', {})).toBe(false)
+      expect(desktopUpdateSourcePresent(true, resources, 'linux', { APPIMAGE: '' })).toBe(false)
+      expect(desktopUpdateSourcePresent(true, resources, 'linux', { APPIMAGE: '/opt/dsh.AppImage' })).toBe(true)
+    } finally {
+      await rm(resources, { recursive: true, force: true })
+    }
+  })
 })

@@ -77,6 +77,18 @@ pnpm dsh web
 
 面向 agent：请遵循 [AGENTS.md](AGENTS.md)。
 
+## Linux 桌面版（本 fork）
+
+本 fork 发布未签名的 Linux x64 AppImage，并提供托管在 GitHub 上的更新通道。打包后的应用检查
+`https://github.com/TrueNix/deepseek-harness/releases/latest/download/stable-linux.yml`
+并从 GitHub Releases 自我更新。
+
+- 安装：从 [Releases](https://github.com/TrueNix/deepseek-harness/releases/latest) 下载最新的 `deepseek-harness-*-linux-x86_64-unsigned.AppImage`，
+  执行 `chmod +x` 后运行（没有 FUSE 时使用 `--appimage-extract-and-run`）。
+- 构建与发布：推送 `v*` 标签或手动触发 `Desktop Linux Release (AppImage)` workflow；构建会嵌入 feed URL 并加以验证，
+  然后将 AppImage 和 `stable-linux.yml` 作为 release 资源上传。
+- 打包移植基于 cs-ai-li 的 [discussion #14097](https://github.com/deepseek-ai/deepseek-harness/discussions/14097)。构建未签名，请自行验证。
+
 ## 引用
 
 ```bibtex
