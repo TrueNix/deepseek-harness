@@ -71,6 +71,10 @@ export interface AccessGrant {
   readonly accessToken: string
   /** Space-separated scopes GitHub granted, which can be narrower than requested. */
   readonly scope: string
+  /** Token that renews the access token, present only when the app issues expiring tokens. */
+  readonly refreshToken?: string
+  /** Epoch milliseconds when the access token expires, present only when the app issues expiring tokens. */
+  readonly expiresAt?: number
 }
 
 const deviceCodeSchema = z.object({
@@ -82,7 +86,12 @@ const deviceCodeSchema = z.object({
 })
 
 const tokenSchema = z.union([
-  z.object({ access_token: z.string().min(1), scope: z.string().default('') }),
+  z.object({
+    access_token: z.string().min(1),
+    scope: z.string().default(''),
+    refresh_token: z.string().min(1).optional(),
+    expires_in: z.number().positive().optional(),
+  }),
   z.object({ error: z.string(), interval: z.number().positive().optional() }),
 ])
 
@@ -234,7 +243,7 @@ export async function pollAccessToken(
     }
     const parsed = tokenSchema.safeParse(json)
     if (!parsed.success) throw authError('GitHub answered an unexpected token response.', 'GITHUB_AUTH_BAD_RESPONSE')
-    if ('access_token' in parsed.data) return { accessToken: parsed.data.access_token, scope: parsed.data.scope }
+    if ('access_token' in parsed.data) return grantOf(parsed.data, environment.now())
     const { error, interval } = parsed.data
     if (error === 'authorization_pending') continue
     if (error === 'slow_down') {
@@ -247,6 +256,48 @@ export async function pollAccessToken(
     if (error === 'access_denied') throw authError('GitHub sign-in was declined.', 'GITHUB_AUTH_DENIED')
     throw authError(`GitHub rejected the sign-in: ${error}.`, 'GITHUB_AUTH_REJECTED')
   }
+}
+
+/**
+ * Build the grant from a successful token response.
+ * @param data - the validated response.
+ * @param now - epoch milliseconds when the response arrived.
+ * @returns the grant, carrying the refresh fields only when GitHub sent them.
+ */
+function grantOf(
+  data: { access_token: string; scope: string; refresh_token?: string | undefined; expires_in?: number | undefined },
+  now: number,
+): AccessGrant {
+  return {
+    accessToken: data.access_token,
+    scope: data.scope,
+    ...(data.refresh_token === undefined ? {} : { refreshToken: data.refresh_token }),
+    ...(data.expires_in === undefined ? {} : { expiresAt: now + data.expires_in * 1000 }),
+  }
+}
+
+/**
+ * Renew an expiring access token. A refresh token works once: GitHub invalidates it and the old access token.
+ * @param target - host and client id; a device-flow token needs no client secret.
+ * @param refreshToken - the refresh token from the previous grant.
+ * @param environment - network and clock.
+ * @param signal - cancellation.
+ * @returns the new grant, including its next refresh token.
+ * @throws GithubAuthError `GITHUB_AUTH_REJECTED` when GitHub refuses the refresh token (expired or already used), so
+ *   the user must sign in again; `GITHUB_AUTH_REQUEST_FAILED` and `GITHUB_AUTH_BAD_RESPONSE` when GitHub cannot be read.
+ */
+export async function refreshAccessToken(
+  target: DeviceFlowTarget, refreshToken: string, environment: DeviceFlowEnvironment, signal?: AbortSignal,
+): Promise<AccessGrant> {
+  const json = await postForm(environment, webUrl(target.host, '/login/oauth/access_token'), {
+    client_id: target.clientId,
+    grant_type: 'refresh_token',
+    refresh_token: refreshToken,
+  }, signal)
+  const parsed = tokenSchema.safeParse(json)
+  if (!parsed.success) throw authError('GitHub answered an unexpected token response.', 'GITHUB_AUTH_BAD_RESPONSE')
+  if ('error' in parsed.data) throw authError(`GitHub rejected the refresh token: ${parsed.data.error}.`, 'GITHUB_AUTH_REJECTED')
+  return grantOf(parsed.data, environment.now())
 }
 
 /** The account a token belongs to. */

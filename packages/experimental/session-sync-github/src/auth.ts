@@ -8,7 +8,7 @@
 import type { CredentialProvider } from '@deepseek-ai/dsh-credentials'
 import { credentialKey } from '@deepseek-ai/dsh-credentials'
 import z from 'zod'
-import { fetchViewer, GithubAuthError, pollAccessToken, requestDeviceCode } from './device-flow.ts'
+import { fetchViewer, GithubAuthError, pollAccessToken, refreshAccessToken, requestDeviceCode } from './device-flow.ts'
 import { assertRepoPrivate, ensureRepo, repoError } from './repo.ts'
 import type { SyncRepo } from './repo.ts'
 import type { DeviceCode, DeviceFlowEnvironment, DeviceFlowTarget, GithubViewer } from './device-flow.ts'
@@ -25,6 +25,8 @@ const storedSchema = z.object({
   userId: z.number(),
   scope: z.string(),
   host: z.string().min(1),
+  refreshToken: z.string().min(1).optional(),
+  expiresAt: z.number().optional(),
 })
 
 /** What the credential record holds. */
@@ -126,6 +128,55 @@ export function createGithubSignIn(
     return parsed.success && parsed.data.host === target.host ? parsed.data : undefined
   }
 
+  /** Seconds before expiry at which a token is renewed, so a request never starts with a token about to lapse. */
+  const REFRESH_MARGIN_MS = 60_000
+  let refreshing: Promise<StoredSignIn | undefined> | undefined
+
+  function needsRefresh(stored: StoredSignIn): boolean {
+    return stored.refreshToken !== undefined && stored.expiresAt !== undefined
+      && environment.now() >= stored.expiresAt - REFRESH_MARGIN_MS
+  }
+
+  /**
+   * Renew an expiring token. The record is rewritten only while it still holds the refresh token that was used: another
+   * process that refreshed first has already invalidated it, and its result is read instead.
+   */
+  async function refresh(stale: StoredSignIn, refreshToken: string, signal?: AbortSignal): Promise<StoredSignIn | undefined> {
+    let grant: Awaited<ReturnType<typeof refreshAccessToken>>
+    try {
+      grant = await refreshAccessToken(target, refreshToken, environment, signal)
+    } catch (error) {
+      if (!(error instanceof GithubAuthError) || error.code !== 'GITHUB_AUTH_REJECTED') throw error
+      const latest = await readStored()
+      if (latest?.refreshToken !== refreshToken) return latest
+      await credentials.deleteRecord(key)
+      return undefined
+    }
+    const renewed: StoredSignIn = {
+      ...stale,
+      token: grant.accessToken,
+      ...(grant.scope === '' ? {} : { scope: grant.scope }),
+      ...(grant.refreshToken === undefined ? {} : { refreshToken: grant.refreshToken }),
+      ...(grant.expiresAt === undefined ? {} : { expiresAt: grant.expiresAt }),
+    }
+    await credentials.modifyRecord(key, (current) => {
+      const parsed = current?.kind === 'grant' ? storedSchema.safeParse(current.payload) : undefined
+      return Promise.resolve(parsed?.success === true && parsed.data.refreshToken === refreshToken
+        ? { kind: 'grant', payload: renewed }
+        : undefined)
+    })
+    return await readStored()
+  }
+
+  /** The stored sign-in with a token that is not about to expire, renewed first when needed; concurrent callers share one refresh. */
+  async function current(signal?: AbortSignal): Promise<StoredSignIn | undefined> {
+    const stored = await readStored()
+    if (stored?.refreshToken === undefined || !needsRefresh(stored)) return stored
+    const { refreshToken } = stored
+    refreshing ??= refresh(stored, refreshToken, signal).finally(() => { refreshing = undefined })
+    return await refreshing
+  }
+
   function accountOf(stored: StoredSignIn): GithubAccount {
     return { login: stored.login, scope: stored.scope, host: stored.host }
   }
@@ -138,7 +189,15 @@ export function createGithubSignIn(
       throw new GithubAuthError(`GitHub granted fewer scopes than requested; missing ${missing.join(', ')}.`, 'GITHUB_AUTH_REJECTED')
     }
     const viewer = await fetchViewer(target.host, grant.accessToken, environment, signal)
-    const stored: StoredSignIn = { token: grant.accessToken, login: viewer.login, userId: viewer.id, scope: grant.scope, host: target.host }
+    const stored: StoredSignIn = {
+      token: grant.accessToken,
+      login: viewer.login,
+      userId: viewer.id,
+      scope: grant.scope,
+      host: target.host,
+      ...(grant.refreshToken === undefined ? {} : { refreshToken: grant.refreshToken }),
+      ...(grant.expiresAt === undefined ? {} : { expiresAt: grant.expiresAt }),
+    }
     await credentials.modifyRecord(key, () => Promise.resolve({ kind: 'grant', payload: stored }))
     return accountOf(stored)
   }
@@ -159,7 +218,7 @@ export function createGithubSignIn(
       }
     },
     async status(signal) {
-      const stored = await readStored()
+      const stored = await current(signal)
       if (stored === undefined) return { signedIn: false }
       let viewer: GithubViewer
       try {
@@ -187,17 +246,17 @@ export function createGithubSignIn(
       return { signedIn: true, account: accountOf(renamed) }
     },
     async token() {
-      return (await readStored())?.token
+      return (await current())?.token
     },
     async ensureRepo(signal) {
-      const stored = await readStored()
+      const stored = await current(signal)
       if (stored === undefined) throw repoError('Sign in to GitHub before syncing sessions.', 'GITHUB_REPO_NOT_SIGNED_IN')
       // The stored login can be stale after a rename, and another account may now hold it, so read both fresh.
       const viewer = await fetchViewer(target.host, stored.token, environment, signal)
       return await ensureRepo({ host: target.host, token: stored.token, environment }, viewer, repoName, signal)
     },
     async assertRepoPrivate(repo, signal) {
-      const stored = await readStored()
+      const stored = await current(signal)
       if (stored === undefined) throw repoError('Sign in to GitHub before syncing sessions.', 'GITHUB_REPO_NOT_SIGNED_IN')
       await assertRepoPrivate({ host: target.host, token: stored.token, environment }, repo, stored.userId, signal)
     },

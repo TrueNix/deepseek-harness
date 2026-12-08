@@ -57,6 +57,8 @@ await ctx.sessionSyncGithub.logout()       // removes the stored record
 
 令牌是位于 `session-sync-github/github-token` 的 `grant` 记录，包含令牌、账号登录名与 ID、已授予的权限范围和主机。属于其他主机或载荷无效的记录按未登录处理。GitHub 授予的权限范围少于请求时，登录以 `GITHUB_AUTH_REJECTED` 失败。`status()` 会向 GitHub 查询账号：只有 HTTP 401 才会删除记录，且仅当记录仍保存着被检查的那个令牌。限流、403 或网络失败会抛出错误并保留记录，因此离线或被限流的设备仍保持登录。账号改名后会更新已保存的登录名。`logout()` 删除记录，但无法在 GitHub 上吊销令牌。
 
+当 OAuth 应用启用了令牌过期时，GitHub 还会返回刷新令牌和 8 小时的有效期，两者都保存在同一条记录中。令牌会在过期前一分钟续期，无需客户端密钥，并发调用方共用一次刷新，因为刷新令牌只能使用一次。只有当记录仍持有所用的刷新令牌时才会重写记录，因此其他进程已完成的续期会被读取而不是被覆盖。GitHub 拒绝刷新令牌（6 个月后过期或已被使用）会移除登录，网络失败则保留登录。未启用过期的应用签发的令牌永不过期，也没有刷新令牌。
+
 `ensureRepo()` 是幂等的且不保存任何状态：它从 GitHub 读取账号登录名与 ID，并由登录名和 `repoName` 推导出仓库，因此登录同一账号的所有设备都会访问同一个仓库。只有当仓库是该个人账号下的非 fork 仓库、为私有（而非 `internal`）并包含标明本应用的标记文件 `.dsh-session-sync.json` 时才会复用它。没有标记的仓库绝不会被写入，而是改试下一个数字后缀（`-2` 到 `-5`），五个名称都属于其他仓库时返回 `GITHUB_REPO_NAME_TAKEN`。唯一的例外是：带有本应用描述、只含初始 README 的未标记私有仓库，它是标记写入被中断的仓库，会被写入标记并复用。带标记但已变为公开的仓库会以 `GITHUB_REPO_PUBLIC` 拒绝。仓库不存在时会创建带初始提交的私有仓库，确认其为私有且属于该账号后再写入标记。请求从不跟随重定向：被改名或转移的仓库会以 `GITHUB_REPO_REDIRECTED` 失败，而不是在新所有者下被信任。`assertRepoPrivate()` 按数字 ID 查询仓库，要求 ID 相同、所有者为已登录账号、不是 fork 且可见性为私有，无法确认时按不安全处理。它无法覆盖检查与推送之间的间隔，因此同步引擎需在每次推送前临近处再次检查。
 
 `sessionSyncRemote` 在首次使用时查找仓库，查找失败后会重试。`commit()` 先调用 `assertRepoPrivate()`，再把每个文件作为 blob 上传，基于分支头构建一棵树并创建一个提交，最后以 `force: false` 移动分支。GitHub 拒绝非快进更新（HTTP 422）时转为 `SyncRemoteConflictError` 且不保存任何内容，因此竞争失败的设备会重新读取并重试。`listChildren()` 使用 trees API，GitHub 截断列表时以 `GITHUB_REPO_BAD_RESPONSE` 失败；目录不存在或仓库为空时列表为空。`read()` 对不存在的文件返回 `undefined`。
