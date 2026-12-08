@@ -46,6 +46,12 @@ function fakes() {
   const sync = {
     current: { deviceId: 'device-1', running: false } as SessionSyncStatus,
     status: vi.fn(() => sync.current),
+    credentials: {
+      held: false,
+      status: vi.fn(async () => ({ passphraseSet: sync.credentials.held })),
+      setPassphrase: vi.fn(async (_passphrase: string, _signal?: AbortSignal) => { sync.credentials.held = true }),
+      clearPassphrase: vi.fn(async () => { sync.credentials.held = false }),
+    },
     preview: vi.fn(async (_signal?: AbortSignal) => ({
       sessions: [
         { id: 'a', status: 'pushed' as const, events: 3 }, { id: 'b', status: 'unchanged' as const },
@@ -98,14 +104,14 @@ it('binds the controller to the sessionSync namespace and declares every Remote 
   expect(api.typertRemote.namespace).toBe('sessionSync')
   expect(api.typertRemote.serviceKey).toBe('sessionSyncControl')
   expect(remoteMethods(api).map(marker => marker.method).sort())
-    .toEqual(['beginLogin', 'cancelLogin', 'follow', 'logout', 'preview', 'setAutoSync', 'syncNow'])
+    .toEqual(['beginLogin', 'cancelLogin', 'clearPassphrase', 'follow', 'logout', 'preview', 'setAutoSync', 'setPassphrase', 'syncNow'])
 })
 
 it('follows a signed-out view, reports each change once, and never carries a token', async () => {
   const b = fixture()
   const f = follow(b.api), second = follow(b.api)
   await expect.poll(() => f.views.length).toBe(1)
-  expect(f.views[0]).toEqual({ signedIn: false, deviceId: 'device-1', running: false, autoSync: false })
+  expect(f.views[0]).toEqual({ signedIn: false, deviceId: 'device-1', running: false, autoSync: false, passphraseSet: false })
   b.github.state = ACCOUNT
   b.sync.current = {
     deviceId: 'device-1', running: true,
@@ -119,7 +125,7 @@ it('follows a signed-out view, reports each change once, and never carries a tok
   await expect.poll(() => f.views.length, { timeout: 3_000 }).toBe(3)
   expect(f.views[2]).toEqual({
     signedIn: true, account: { login: 'octo' }, repo: { name: REPO.name, url: REPO.url }, deviceId: 'device-1', running: true,
-    autoSync: false, lastSyncAt: 2_000, lastError: { code: 'SYNC_REMOTE_CONFLICT', message: 'moved' },
+    autoSync: false, passphraseSet: false, lastSyncAt: 2_000, lastError: { code: 'SYNC_REMOTE_CONFLICT', message: 'moved' },
   })
   expect(JSON.stringify(f.views)).not.toContain('secret-token')
   // A later check finds the repository known and does not look it up again.
@@ -239,7 +245,7 @@ it('cancels the login in progress and tolerates a cancel without one', async () 
   await Promise.resolve()
   const f = follow(b.api)
   await expect.poll(() => f.views.length).toBe(1)
-  expect(f.views[0]).toEqual({ signedIn: false, deviceId: 'device-1', running: false, autoSync: false })
+  expect(f.views[0]).toEqual({ signedIn: false, deviceId: 'device-1', running: false, autoSync: false, passphraseSet: false })
   await f.stop()
 })
 
@@ -261,6 +267,26 @@ it('syncs on request and reports a failed pass', async () => {
   expect(b.sync.sync).toHaveBeenCalledOnce()
   b.sync.sync.mockRejectedValueOnce(new Error('network down'))
   await expect(b.api.syncNow(never)).rejects.toMatchObject({ code: 'sessionSync/failed', details: { reason: 'network down', code: 'SYNC_FAILED' } })
+})
+
+it('stores and clears the passphrase, shows whether it is set, and reports a refusal', async () => {
+  const b = fixture()
+  const f = follow(b.api)
+  await expect.poll(() => f.views.length).toBe(1)
+  await b.api.setPassphrase('correct horse', never)
+  expect(b.sync.credentials.setPassphrase).toHaveBeenCalledWith('correct horse', expect.any(AbortSignal))
+  await expect.poll(() => f.views.at(-1)?.passphraseSet).toBe(true)
+  expect(JSON.stringify(f.views)).not.toContain('correct horse')
+  await b.api.clearPassphrase()
+  await expect.poll(() => f.views.at(-1)?.passphraseSet).toBe(false)
+  b.sync.credentials.setPassphrase.mockRejectedValueOnce(new HarnessError('wrong passphrase', 'SYNC_PASSPHRASE_INVALID'))
+  await expect(b.api.setPassphrase('another one', never)).rejects.toMatchObject({
+    code: 'sessionSync/failed', details: { code: 'SYNC_PASSPHRASE_INVALID' },
+  })
+  await expect.poll(() => f.views.at(-1)?.lastError?.code).toBe('SYNC_PASSPHRASE_INVALID')
+  b.sync.credentials.clearPassphrase.mockRejectedValueOnce(new Error('disk full'))
+  await expect(b.api.clearPassphrase()).rejects.toMatchObject({ code: 'sessionSync/failed', details: { reason: 'disk full' } })
+  await f.stop()
 })
 
 /** Mount the controller behind Loader with a settings stub that writes patches back into its live entry config. */

@@ -103,7 +103,7 @@ export default class SessionSyncController extends TypertRemoteService {
     let last: string | undefined
     while (!stop.aborted) {
       await this.refreshAccount(false)
-      const view = this.view(), key = JSON.stringify(view)
+      const view = this.view((await this.ctx.sessionSync.credentials.status()).passphraseSet), key = JSON.stringify(view)
       if (key !== last) {
         last = key
         yield view
@@ -244,6 +244,39 @@ export default class SessionSyncController extends TypertRemoteService {
     }
   }
 
+  /**
+   * Store the passphrase that encrypts the API keys uploaded with the sessions. The first device to set one chooses it
+   * for all devices; a later device must enter the same one, which is checked against the uploaded bundle.
+   * @param passphrase - at least eight characters; stored on this device only and never returned.
+   * @param signal - Client cancellation.
+   */
+  @Remote
+  async setPassphrase(passphrase: string, signal: AbortSignal): Promise<void> {
+    this.actionProblem = undefined
+    try {
+      await this.ctx.sessionSync.credentials.setPassphrase(passphrase, AbortSignal.any([signal, this.lifetime.signal]))
+    } catch (error) {
+      this.actionProblem = problemOf(error)
+      throw failed(error)
+    } finally {
+      this.publish()
+    }
+  }
+
+  /** Remove the passphrase from this device, which stops API key sync here; the uploaded bundle stays. */
+  @Remote
+  async clearPassphrase(): Promise<void> {
+    this.actionProblem = undefined
+    try {
+      await this.ctx.sessionSync.credentials.clearPassphrase()
+    } catch (error) {
+      this.actionProblem = problemOf(error)
+      throw failed(error)
+    } finally {
+      this.publish()
+    }
+  }
+
   /** Persist the preference; the live update it causes starts or stops the timer. */
   private async saveAutoSync(enabled: boolean): Promise<void> {
     const settings = this.ctx.get('settings')
@@ -323,7 +356,7 @@ export default class SessionSyncController extends TypertRemoteService {
     return next
   }
 
-  private view(): SessionSyncView {
+  private view(passphraseSet: boolean): SessionSyncView {
     const status = this.ctx.sessionSync.status(), account = this.account
     const times = [status.lastSuccess?.at, status.lastPull?.at].filter(time => time !== undefined)
     const error = this.actionProblem ?? this.accountProblem
@@ -335,6 +368,7 @@ export default class SessionSyncController extends TypertRemoteService {
       deviceId: status.deviceId,
       running: status.running,
       autoSync: this.config.autoSync.get(),
+      passphraseSet,
       ...times.length === 0 ? {} : { lastSyncAt: Math.max(...times) },
       ...error === undefined ? {} : { lastError: error },
       ...this.login === undefined ? {} : { login: this.login.code },

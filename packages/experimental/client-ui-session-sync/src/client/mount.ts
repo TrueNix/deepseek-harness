@@ -35,6 +35,8 @@ function registerUi(ctx: Context): void {
     preview: async (): Promise<SessionSyncPreview> => unwrap(await ctx.remote.sessionSync.preview()),
     syncNow: async () => { unwrap(await ctx.remote.sessionSync.syncNow()) },
     setAutoSync: async (enabled) => { unwrap(await ctx.remote.sessionSync.setAutoSync(enabled)) },
+    setPassphrase: async (passphrase) => { unwrap(await ctx.remote.sessionSync.setPassphrase(passphrase)) },
+    clearPassphrase: async () => { unwrap(await ctx.remote.sessionSync.clearPassphrase()) },
   }
   ctx.slots.inject('plugins.bundle.config', () => ctx.slots.register({
     name: 'plugins.bundle.config', key: BUNDLE, locale: NS, inject: () => settings,

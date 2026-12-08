@@ -34,6 +34,12 @@ export const zh = {
   'syncNow': '立即同步',
   'syncNow.busy': '正在同步…',
   'signOut': '退出登录',
+  'keys.title': 'API 密钥',
+  'keys.hint': '用口令加密 API 密钥并同步到你的其他设备。每台设备使用相同口令，口令只保存在本设备，至少 8 个字符。',
+  'keys.on': '此设备已设置口令，API 密钥会随同步一起加密传输。',
+  'keys.placeholder': '口令',
+  'keys.save': '保存口令',
+  'keys.clear': '移除口令',
 }
 
 /** Every dictionary key. */
@@ -69,6 +75,12 @@ export const en: Record<SessionSyncKey, string> = {
   'syncNow': 'Sync now',
   'syncNow.busy': 'Syncing…',
   'signOut': 'Sign out',
+  'keys.title': 'API keys',
+  'keys.hint': 'Encrypt API keys with a passphrase and sync them to your other devices. Use the same passphrase on every device. It is stored only on this device and needs at least 8 characters.',
+  'keys.on': 'A passphrase is set on this device, so API keys sync encrypted with your sessions.',
+  'keys.placeholder': 'Passphrase',
+  'keys.save': 'Save passphrase',
+  'keys.clear': 'Remove passphrase',
 }
 
 declare module '@deepseek-ai/dsh-client-ui-slots/client' {
@@ -108,6 +120,12 @@ export const ja: Record<SessionSyncKey, string> = {
   'syncNow': '今すぐ同期',
   'syncNow.busy': '同期中…',
   'signOut': 'サインアウト',
+  'keys.title': 'API キー',
+  'keys.hint': 'パスフレーズで API キーを暗号化し、他のデバイスと同期します。すべてのデバイスで同じパスフレーズを使ってください。パスフレーズはこのデバイスにのみ保存され、8 文字以上が必要です。',
+  'keys.on': 'このデバイスにパスフレーズが設定されているため、API キーは暗号化されてセッションと一緒に同期されます。',
+  'keys.placeholder': 'パスフレーズ',
+  'keys.save': 'パスフレーズを保存',
+  'keys.clear': 'パスフレーズを削除',
 }
 
 /** Spanish copy, checked against the English keys. */
@@ -140,6 +158,12 @@ export const es: Record<SessionSyncKey, string> = {
   'syncNow': 'Sincronizar ahora',
   'syncNow.busy': 'Sincronizando…',
   'signOut': 'Cerrar sesión',
+  'keys.title': 'Claves de API',
+  'keys.hint': 'Cifra las claves de API con una frase de contraseña y sincronízalas con tus otros dispositivos. Usa la misma frase en todos los dispositivos. Solo se guarda en este dispositivo y necesita al menos 8 caracteres.',
+  'keys.on': 'Este dispositivo tiene una frase de contraseña, así que las claves de API se sincronizan cifradas junto con tus sesiones.',
+  'keys.placeholder': 'Frase de contraseña',
+  'keys.save': 'Guardar frase de contraseña',
+  'keys.clear': 'Quitar frase de contraseña',
 }
 
 /** French copy, checked against the English keys. */
@@ -172,6 +196,12 @@ export const fr: Record<SessionSyncKey, string> = {
   'syncNow': 'Synchroniser maintenant',
   'syncNow.busy': 'Synchronisation…',
   'signOut': 'Se déconnecter',
+  'keys.title': "Clés d'API",
+  'keys.hint': "Chiffrez les clés d'API avec une phrase secrète et synchronisez-les avec vos autres appareils. Utilisez la même phrase sur chaque appareil. Elle n'est enregistrée que sur cet appareil et doit compter au moins 8 caractères.",
+  'keys.on': "Une phrase secrète est définie sur cet appareil : les clés d'API se synchronisent chiffrées avec vos sessions.",
+  'keys.placeholder': 'Phrase secrète',
+  'keys.save': 'Enregistrer la phrase secrète',
+  'keys.clear': 'Supprimer la phrase secrète',
 }
 
 /** German copy, checked against the English keys. */
@@ -204,6 +234,12 @@ export const de: Record<SessionSyncKey, string> = {
   'syncNow': 'Jetzt synchronisieren',
   'syncNow.busy': 'Synchronisiere…',
   'signOut': 'Abmelden',
+  'keys.title': 'API-Schlüssel',
+  'keys.hint': 'Verschlüssle API-Schlüssel mit einer Passphrase und synchronisiere sie mit deinen anderen Geräten. Verwende auf jedem Gerät dieselbe Passphrase. Sie wird nur auf diesem Gerät gespeichert und braucht mindestens 8 Zeichen.',
+  'keys.on': 'Auf diesem Gerät ist eine Passphrase gesetzt, daher werden API-Schlüssel verschlüsselt mit deinen Sitzungen synchronisiert.',
+  'keys.placeholder': 'Passphrase',
+  'keys.save': 'Passphrase speichern',
+  'keys.clear': 'Passphrase entfernen',
 }
 
 /** Russian copy, checked against the English keys. */
@@ -236,6 +272,12 @@ export const ru: Record<SessionSyncKey, string> = {
   'syncNow': 'Синхронизировать сейчас',
   'syncNow.busy': 'Синхронизация…',
   'signOut': 'Выйти',
+  'keys.title': 'API-ключи',
+  'keys.hint': 'Шифруйте API-ключи парольной фразой и синхронизируйте их с другими устройствами. На всех устройствах используйте одну и ту же фразу. Она хранится только на этом устройстве и должна содержать не менее 8 символов.',
+  'keys.on': 'На этом устройстве задана парольная фраза, поэтому API-ключи синхронизируются в зашифрованном виде вместе с сессиями.',
+  'keys.placeholder': 'Парольная фраза',
+  'keys.save': 'Сохранить парольную фразу',
+  'keys.clear': 'Удалить парольную фразу',
 }
 
 /** Portuguese copy, checked against the English keys. */
@@ -268,4 +310,10 @@ export const pt: Record<SessionSyncKey, string> = {
   'syncNow': 'Sincronizar agora',
   'syncNow.busy': 'Sincronizando…',
   'signOut': 'Sair',
+  'keys.title': 'Chaves de API',
+  'keys.hint': 'Criptografe as chaves de API com uma frase secreta e sincronize-as com seus outros dispositivos. Use a mesma frase em todos os dispositivos. Ela fica salva apenas neste dispositivo e precisa de pelo menos 8 caracteres.',
+  'keys.on': 'Este dispositivo tem uma frase secreta, então as chaves de API sincronizam criptografadas junto com suas sessões.',
+  'keys.placeholder': 'Frase secreta',
+  'keys.save': 'Salvar frase secreta',
+  'keys.clear': 'Remover frase secreta',
 }

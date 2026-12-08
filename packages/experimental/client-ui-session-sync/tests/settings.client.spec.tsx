@@ -10,10 +10,10 @@ import { SessionSyncSettings, type SessionSyncSettingsProps } from '../src/clien
 
 afterEach(() => { cleanup() })
 
-const OUT: SessionSyncView = { signedIn: false, deviceId: 'device-1', running: false, autoSync: false }
+const OUT: SessionSyncView = { signedIn: false, deviceId: 'device-1', running: false, autoSync: false, passphraseSet: false }
 const IN: SessionSyncView = {
   signedIn: true, account: { login: 'octo' }, repo: { name: 'deepseek-harness-sessions', url: 'https://github.com/octo/deepseek-harness-sessions' },
-  deviceId: 'device-1', running: false, autoSync: false,
+  deviceId: 'device-1', running: false, autoSync: false, passphraseSet: false,
 }
 const PREVIEW: SessionSyncPreview = { events: 1200, bytes: 2048, commits: 1, sessions: 3 }
 
@@ -22,6 +22,7 @@ function card(initial: SessionSyncView | undefined, dictionary: Record<string, s
   const verbs = {
     beginLogin: vi.fn(async () => {}), cancelLogin: vi.fn(async () => {}), logout: vi.fn(async () => {}),
     preview: vi.fn(async () => PREVIEW), syncNow: vi.fn(async () => {}), setAutoSync: vi.fn(async (_enabled: boolean) => {}),
+    setPassphrase: vi.fn(async (_passphrase: string) => {}), clearPassphrase: vi.fn(async () => {}),
   }
   const props = {
     ...verbs, t: makeTranslate(dictionary), useSessionSync: bindSnapshotSelector(store),
@@ -74,7 +75,7 @@ it('shows the account, repository, and last sync of a signed-in user', () => {
   expect(screen.getByText('octo')).toBeTruthy()
   expect(screen.getByRole('link', { name: 'deepseek-harness-sessions' }).getAttribute('href')).toBe(IN.repo?.url)
   expect(screen.getByText('Not synced yet')).toBeTruthy()
-  b.show({ signedIn: true, account: { login: 'octo' }, deviceId: 'device-1', running: false, autoSync: false, lastSyncAt: Date.UTC(2030, 0, 1) })
+  b.show({ signedIn: true, account: { login: 'octo' }, deviceId: 'device-1', running: false, autoSync: false, passphraseSet: false, lastSyncAt: Date.UTC(2030, 0, 1) })
   expect(screen.queryByRole('link')).toBeNull()
   expect(screen.queryByText('Not synced yet')).toBeNull()
   b.show({ ...IN, running: true })
@@ -132,6 +133,30 @@ it('shows the Checking label while the preview is computed', async () => {
   await vi.waitFor(() => { expect(screen.getByRole('button', { name: 'Checking…' })).toBeTruthy() })
   release.resolve(PREVIEW)
   await vi.waitFor(() => { expect(screen.getByRole('button', { name: 'Preview upload' })).toBeTruthy() })
+})
+
+it('saves a passphrase, clears the field, and keeps what was typed when the Host refuses it', async () => {
+  const b = card(IN)
+  const field = screen.getByLabelText<HTMLInputElement>('Passphrase')
+  expect(field.type).toBe('password')
+  const save = screen.getByRole('button', { name: 'Save passphrase' })
+  expect(save.hasAttribute('disabled')).toBe(true)
+  fireEvent.change(field, { target: { value: 'correct horse' } })
+  b.setPassphrase.mockRejectedValueOnce(new Error('wrong'))
+  fireEvent.click(screen.getByRole('button', { name: 'Save passphrase' }))
+  await vi.waitFor(() => { expect(screen.getByRole('alert').textContent).toBe(en['action.failed']) })
+  expect(screen.getByLabelText<HTMLInputElement>('Passphrase').value).toBe('correct horse')
+  fireEvent.click(screen.getByRole('button', { name: 'Save passphrase' }))
+  await vi.waitFor(() => { expect(b.setPassphrase).toHaveBeenLastCalledWith('correct horse') })
+  await vi.waitFor(() => { expect(screen.getByLabelText<HTMLInputElement>('Passphrase').value).toBe('') })
+})
+
+it('shows that a passphrase is set and removes it', async () => {
+  const b = card({ ...IN, passphraseSet: true })
+  expect(screen.getByText(en['keys.on'])).toBeTruthy()
+  expect(screen.queryByLabelText('Passphrase')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Remove passphrase' }))
+  await vi.waitFor(() => { expect(b.clearPassphrase).toHaveBeenCalledOnce() })
 })
 
 it('reports the latest Host error in the signed-in state', () => {

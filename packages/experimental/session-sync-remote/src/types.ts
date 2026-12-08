@@ -40,6 +40,8 @@ export interface SessionSyncView {
   readonly running: boolean
   /** Whether the timed sync runs. */
   readonly autoSync: boolean
+  /** Whether this device holds the passphrase that lets API keys travel between devices. */
+  readonly passphraseSet: boolean
   /** Epoch milliseconds of the newest finished pull or push. */
   readonly lastSyncAt?: number
   /** The newest failure that has not been cleared by a later success. */

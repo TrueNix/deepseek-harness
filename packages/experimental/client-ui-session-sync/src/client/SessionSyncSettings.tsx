@@ -2,8 +2,8 @@
  * Bundle details for session sync: GitHub sign-in with the device code, the account and repository, the last sync, a
  * preview of what an upload sends, automatic sync, and a manual sync.
  */
-import { useCallback, useState, type ReactNode } from 'react'
-import { Button, Switch, fileSizeText } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { useCallback, useState, type ChangeEvent, type ReactNode } from 'react'
+import { Button, Input, Switch, fileSizeText } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
 import type { HostObservable, InjectFace, PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { SessionSyncPreview, SessionSyncView } from '@deepseek-ai/dsh-session-sync-remote/types'
@@ -37,6 +37,13 @@ export interface SessionSyncSettingsInjected {
    * @param enabled - the wanted state.
    */
   setAutoSync: (enabled: boolean) => Promise<void>
+  /**
+   * Store the passphrase that encrypts synced API keys on this device.
+   * @param passphrase - at least eight characters; every device must use the same one.
+   */
+  setPassphrase: (passphrase: string) => Promise<void>
+  /** Remove the passphrase from this device. */
+  clearPassphrase: () => Promise<void>
 }
 
 /** Props of the bundle details section. */
@@ -44,7 +51,7 @@ export type SessionSyncSettingsProps = InjectFace<SessionSyncSettingsInjected> &
 
 type Translate = SessionSyncSettingsProps['t']
 type Verbs = Omit<SessionSyncSettingsInjected, 'hooks'>
-type Task = 'login' | 'logout' | 'preview' | 'sync' | 'save'
+type Task = 'login' | 'logout' | 'preview' | 'sync' | 'save' | 'keys'
 
 /**
  * Run one verb at a time and remember whether it failed.
@@ -130,6 +137,49 @@ function lastSyncText(view: SessionSyncView, t: Translate): string {
   return view.lastSyncAt === undefined ? t('lastSync.never') : new Date(view.lastSyncAt).toLocaleString()
 }
 
+function ApiKeys({ view, verbs, t, busy, run }: {
+  readonly view: SessionSyncView
+  readonly verbs: Verbs
+  readonly t: Translate
+  readonly busy: boolean
+  readonly run: ReturnType<typeof useTask>['run']
+}) {
+  const [passphrase, setPassphrase] = useState('')
+  const { setPassphrase: store, clearPassphrase: remove } = verbs
+  const save = useCallback((): void => {
+    void (async () => {
+      const stored = await run('keys', async () => { await store(passphrase); return true })
+      if (stored === true) setPassphrase('')
+    })()
+  }, [run, store, passphrase])
+  const clear = useCallback((): void => { void run('keys', remove) }, [run, remove])
+  const edit = useCallback((event: ChangeEvent<HTMLInputElement>): void => { setPassphrase(event.target.value) }, [])
+  return (
+    <div className={css.keys}>
+      <span className={css.label}>{t('keys.title')}</span>
+      {view.passphraseSet ? (
+        <>
+          <p className={css.muted}>{t('keys.on')}</p>
+          <div className={css.actions}>
+            <Button size="sm" onClick={clear} disabled={busy}>{t('keys.clear')}</Button>
+          </div>
+        </>
+      ) : (
+        <>
+          <p className={css.muted}>{t('keys.hint')}</p>
+          <div className={css.actions}>
+            <Input
+              type="password" autoComplete="new-password" value={passphrase} onChange={edit}
+              placeholder={t('keys.placeholder')} aria-label={t('keys.placeholder')} disabled={busy}
+            />
+            <Button size="sm" onClick={save} disabled={busy || passphrase === ''}>{t('keys.save')}</Button>
+          </div>
+        </>
+      )}
+    </div>
+  )
+}
+
 function SignedIn({ view, verbs, t }: { readonly view: SessionSyncView; readonly verbs: Verbs; readonly t: Translate }) {
   const { task, failed, run } = useTask()
   const [preview, setPreview] = useState<SessionSyncPreview | undefined>()
@@ -162,6 +212,7 @@ function SignedIn({ view, verbs, t }: { readonly view: SessionSyncView; readonly
         <span>{t('autoSync')}</span>
         <span className={css.muted}>{t('autoSync.hint')}</span>
       </div>
+      <ApiKeys view={view} verbs={verbs} t={t} busy={busy} run={run} />
       {preview !== undefined && <p role="status">{previewText(preview, t)}</p>}
       <div className={css.actions}>
         <Button size="sm" onClick={showPreview} disabled={busy}>
@@ -186,8 +237,8 @@ function SignedIn({ view, verbs, t }: { readonly view: SessionSyncView; readonly
  * @returns the sign-in flow while signed out, otherwise the account, sync state, and controls.
  */
 export function SessionSyncSettings(props: SessionSyncSettingsProps) {
-  const { useSessionSync, t, beginLogin, cancelLogin, logout, preview, syncNow, setAutoSync } = props
-  const verbs: Verbs = { beginLogin, cancelLogin, logout, preview, syncNow, setAutoSync }
+  const { useSessionSync, t, beginLogin, cancelLogin, logout, preview, syncNow, setAutoSync, setPassphrase, clearPassphrase } = props
+  const verbs: Verbs = { beginLogin, cancelLogin, logout, preview, syncNow, setAutoSync, setPassphrase, clearPassphrase }
   const view = useSessionSync(current => current)
   if (view === undefined) return <div className={css.settings}><p className={css.muted} role="status">{t('unavailable')}</p></div>
   const Section = view.signedIn ? SignedIn : SignedOut

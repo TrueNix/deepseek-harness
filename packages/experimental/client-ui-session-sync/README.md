@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-This Client plugin adds the session sync card to the bundle details of the [session sync bundle](../session-sync-bundle/README.md). The card talks to the [`sessionSync` Remote](../session-sync-remote/README.md): it signs the owner in to GitHub with a device code, shows the account, the private repository, and the last sync, and runs a preview, a sync, and automatic sync.
+This Client plugin adds the session sync card to the bundle details of the [session sync bundle](../session-sync-bundle/README.md). The card talks to the [`sessionSync` Remote](../session-sync-remote/README.md): it signs the owner in to GitHub with a device code, shows the account, the private repository, and the last sync, and runs a preview, a sync, and automatic sync. When signed in, it also takes the passphrase that encrypts API keys synced with the sessions.
 
 ## Table of Contents
 

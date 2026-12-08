@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-这个 Client 插件在[会话同步 Bundle](../session-sync-bundle/README.zh.md)的 Bundle 详情中添加会话同步卡片。卡片与 [`sessionSync` Remote](../session-sync-remote/README.zh.md) 通信：用设备码让所有者登录 GitHub，显示账号、私有仓库和上次同步，并提供预览、同步和自动同步。
+这个 Client 插件在[会话同步 Bundle](../session-sync-bundle/README.zh.md)的 Bundle 详情中添加会话同步卡片。卡片与 [`sessionSync` Remote](../session-sync-remote/README.zh.md) 通信：用设备码让所有者登录 GitHub，显示账号、私有仓库和上次同步，并提供预览、同步和自动同步。登录后，它还接收用于加密随会话同步的 API 密钥的口令。
 
 ## 目录
 

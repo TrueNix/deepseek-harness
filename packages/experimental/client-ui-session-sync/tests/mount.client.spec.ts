@@ -12,7 +12,7 @@ import { inject, mountSessionSync } from '../src/client/mount.ts'
 import { apply as hostApply } from '../src/index.ts'
 
 const REMOTE: TypertRemoteContribution = { package: '@deepseek-ai/dsh-session-sync-remote', descriptors: [] }
-const VIEW: SessionSyncView = { signedIn: false, deviceId: 'device-1', running: false, autoSync: false }
+const VIEW: SessionSyncView = { signedIn: false, deviceId: 'device-1', running: false, autoSync: false, passphraseSet: false }
 
 vi.mock('../src/client/status.ts', () => ({
   observeView: () => ({ state: createSnapshotStore<SessionSyncView | undefined>(VIEW), dispose: async () => {} }),
@@ -33,6 +33,7 @@ async function fixture(fail = false) {
   const ok = async (): Promise<Result<undefined>> => ({ ok: true, value: undefined })
   const calls = {
     beginLogin: vi.fn(ok), cancelLogin: vi.fn(ok), logout: vi.fn(ok), syncNow: vi.fn(ok), setAutoSync: vi.fn(ok),
+    setPassphrase: vi.fn(ok), clearPassphrase: vi.fn(ok),
     preview: vi.fn(async (): Promise<Result<unknown>> => ({ ok: true, value: { events: 4, bytes: 9, commits: 1, sessions: 2 } })),
   }
   ctx.provide('remote.sessionSync', calls)
@@ -65,11 +66,15 @@ it('registers the card under the bundle key and forwards every verb to the mount
     await settings.logout()
     await settings.syncNow()
     await settings.setAutoSync(true)
+    await settings.setPassphrase('correct horse')
+    await settings.clearPassphrase()
     expect(await settings.preview()).toEqual({ events: 4, bytes: 9, commits: 1, sessions: 2 })
     for (const call of [b.calls.beginLogin, b.calls.cancelLogin, b.calls.logout, b.calls.syncNow, b.calls.preview]) {
       expect(call).toHaveBeenCalledOnce()
     }
     expect(b.calls.setAutoSync).toHaveBeenCalledExactlyOnceWith(true)
+    expect(b.calls.setPassphrase).toHaveBeenCalledExactlyOnceWith('correct horse')
+    expect(b.calls.clearPassphrase).toHaveBeenCalledOnce()
   } finally {
     await b.ctx.fiber.dispose()
   }

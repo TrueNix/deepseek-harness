@@ -28,7 +28,7 @@ kind: "package-reference"
 
 `follow(signal)` 在每次变化时推送一份视图：`signedIn`、`account.login`、找到或创建私有仓库后的 `name` 和 `url`、`deviceId`、`running`、`autoSync`、`lastSyncAt`（最近一次拉取和推送中较新的时间）、`lastError`（`code` 和 `message`），以及登录等待确认期间的 `login`（`userCode`、`verificationUri`、`expiresAt`）。`beginLogin()` 请求设备码，把登录尝试保留在 Host，通过 `follow` 发布验证码并返回它；确认在后台等待，再次调用会替换这次尝试。`cancelLogin()` 放弃它。`logout()` 删除已保存的登录并关闭自动同步。`preview()` 在不存储任何内容的前提下规划一次上传，返回 `events`、`bytes`、`commits`，以及将被推送的 `sessions` 数量。`syncNow()` 先拉取再推送。`setAutoSync(enabled)` 保存偏好；开启它要求自上次登录变化以来已完成一次 `preview()`。
 
-操作失败时以 `sessionSync/failed` 拒绝，失败有稳定 `code` 时一并带上；未预览就调用 `setAutoSync(true)` 会以 `sessionSync/preview-required` 拒绝。
+操作失败时以 `sessionSync/failed` 拒绝，失败有稳定 `code` 时一并带上；未预览就调用 `setAutoSync(true)` 会以 `sessionSync/preview-required` 拒绝。`setPassphrase(passphrase)` 保存用于加密随会话上传的 API 密钥的口令（第一台设备决定口令，之后的设备必须输入相同口令），`clearPassphrase()` 把它从本设备移除；视图中的 `passphraseSet` 表示本设备是否持有口令，口令从不出现在视图或错误中。
 
 -----
 

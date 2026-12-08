@@ -6,7 +6,7 @@ import type { SessionSyncView } from '@deepseek-ai/dsh-session-sync-remote/types
 import { expect, it, onTestFinished, vi } from 'vitest'
 import { observeView } from '../src/client/status.ts'
 
-const SIGNED_IN: SessionSyncView = { signedIn: true, account: { login: 'octo' }, deviceId: 'device-1', running: false, autoSync: false }
+const SIGNED_IN: SessionSyncView = { signedIn: true, account: { login: 'octo' }, deviceId: 'device-1', running: false, autoSync: false, passphraseSet: false }
 
 function fixture(failure?: Error) {
   const abort = new AbortController(), release = Promise.withResolvers<undefined>(), accept = vi.fn()
