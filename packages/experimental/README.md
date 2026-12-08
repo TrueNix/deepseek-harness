@@ -75,6 +75,9 @@ Promotion requires a named product role, documented public behavior and limitati
 | [`read-aloud`](read-aloud/README.md) | Segment planning and paced synthesis Remote for assistant replies | `ctx.readAloud` |
 | [`client-ui-read-aloud`](client-ui-read-aloud/README.md) | Read aloud control in the message action row | — |
 | [`read-aloud-bundle`](read-aloud-bundle/README.md) | Default-disabled optional read-aloud composition | — |
+| [`session-sync-remote`](session-sync-remote/README.md) | GitHub sign-in, upload preview, and persisted automatic sync Remote | `ctx.sessionSyncControl` |
+| [`client-ui-session-sync`](client-ui-session-sync/README.md) | Settings card for GitHub session sync | — |
+| [`session-sync-bundle`](session-sync-bundle/README.md) | Optional composition that syncs sessions through a private GitHub repository | — |
 | [`client-ui-stats`](client-ui-stats/README.md) | Per-turn and per-step context, timing, cache, and tool cost for Web | — |
 | [`client-ui-sidechat`](client-ui-sidechat/README.md) | `/side` forks the conversation into a side conversation in the right Sidebar | — |
 | [`auto-review`](auto-review/README.md) | Explicit Web layer for same-model review before each native or PTC inner tool call | — |

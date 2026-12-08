@@ -231,6 +231,7 @@ Every package below exports a Cordis plugin that a bundle patch can name in a Lo
 | `@deepseek-ai/dsh-client-ui-im-connector` | no | IM bots page in the sidebar: add Feishu/Lark or QQ bots by QR code or credentials in a dialog, edit access and dispatch, check readiness |
 | `@deepseek-ai/dsh-client-ui-office-frame-forwarding` | yes | Experimental Desktop Office native read-only preview |
 | `@deepseek-ai/dsh-client-ui-read-aloud` | no | Read assistant replies aloud from the message action row |
+| `@deepseek-ai/dsh-client-ui-session-sync` | no | Settings card for signing in to GitHub and syncing sessions to a private repository |
 | `@deepseek-ai/dsh-client-ui-sidechat` | no | Branch the conversation at its current point into a side conversation that opens in the right Sidebar |
 | `@deepseek-ai/dsh-cua` | yes | Shared Computer Use application objects, authorization, and logged tool execution |
 | `@deepseek-ai/dsh-cua-macos` | yes | macOS native provider for shared Computer Use application and window objects |
@@ -280,6 +281,9 @@ Every package below exports a Cordis plugin that a bundle patch can name in a Lo
 | `@deepseek-ai/dsh-read-aloud` | yes | Experimental paced read-aloud of assistant replies for browser clients |
 | `@deepseek-ai/dsh-sandbox-policy-git` | no | Grants a Session that works in a linked Git worktree write access to its repository's Git directory |
 | `@deepseek-ai/dsh-session-auto-resume` | yes | Resume the Sessions a Host restart interrupted, asking first when the previous Host process stopped soon after starting |
+| `@deepseek-ai/dsh-session-sync` | yes | Pushes durable sessions to a remote store as immutable event segments |
+| `@deepseek-ai/dsh-session-sync-github` | yes | GitHub device-flow sign-in for syncing sessions to a private GitHub repository |
+| `@deepseek-ai/dsh-session-sync-remote` | yes | Experimental Remote controller for GitHub sign-in, upload preview, and automatic session sync |
 | `@deepseek-ai/dsh-session-title-all-prompts-llm` | yes | All-user-messages LLM provider plugin for DeepSeek Harness session titles |
 | `@deepseek-ai/dsh-skill-badge` | no | Bundled dsh badge skill provider for DeepSeek Harness |
 | `@deepseek-ai/dsh-speech-to-text-deepseek` | yes | DeepSeek speech recognition through the /v1/tools/asr API, authenticated by the DeepSeek account or API key |

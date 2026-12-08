@@ -200,6 +200,13 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'readAloud/plan': 'owner-only', // owner read-aloud
   'readAloud/sample': 'owner-only', // owner read-aloud; billed to the owner
   'readAloud/synthesize': 'owner-only', // owner read-aloud
+  'sessionSync/beginLogin': 'owner-only', // owner GitHub sign-in for session sync
+  'sessionSync/cancelLogin': 'owner-only', // owner GitHub sign-in for session sync
+  'sessionSync/follow': 'owner-only', // owner session sync state, including the device code
+  'sessionSync/logout': 'owner-only', // owner GitHub sign-in for session sync
+  'sessionSync/preview': 'owner-only', // owner session upload preview
+  'sessionSync/setAutoSync': 'owner-only', // owner session upload preference
+  'sessionSync/syncNow': 'owner-only', // owner session upload and download
   'claudeCodeMods/pressBand': 'owner-only', // owner Claude Code mods UI
   'claudeCodeMods/watchBand': 'owner-only', // owner Claude Code mods UI
   'cotTranslation/limits': 'owner-only', // owner chain-of-thought translation UI

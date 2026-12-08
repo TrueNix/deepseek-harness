@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Carte de synchronisation des sessions",
+    "description": "Ajoute aux détails du bundle une carte pour se connecter à GitHub et synchroniser les sessions."
+  }
+}

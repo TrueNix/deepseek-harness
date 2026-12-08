@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Sync sessions with GitHub",
+    "description": "Upload sessions to a private GitHub repository of your own and read them on other devices. Sessions are uploaded unencrypted."
+  }
+}

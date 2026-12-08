@@ -5,6 +5,12 @@ import type { GithubRemoteDeps } from '../src/remote.ts'
 import { GithubRepoError } from '../src/repo.ts'
 import type { SyncRepo } from '../src/repo.ts'
 
+/** The address of a fetch input. */
+function urlOf(input: string | URL | Request): string {
+  if (typeof input === 'string') return input
+  return input instanceof URL ? input.href : input.url
+}
+
 const repo: SyncRepo = {
   owner: 'octo', name: 'sessions', id: 7, ownerId: 1, defaultBranch: 'main', url: 'https://github.com/octo/sessions', created: false,
 }
@@ -23,7 +29,7 @@ function setup(answers: Array<[string, Answer]> = [], token: string | null = 'to
       now: () => 0,
       sleep: () => Promise.resolve(),
       fetch: (input, init) => {
-        const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+        const url = urlOf(input)
         const call = `${init?.method ?? 'GET'} ${url.replace('https://api.github.com', '')}`
         calls.push({ call, body: typeof init?.body === 'string' ? JSON.parse(init.body) : undefined, headers: init?.headers })
         const entry = answers.find(([match]) => call.includes(match))

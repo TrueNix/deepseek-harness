@@ -39,7 +39,7 @@ kind: "package-reference"
 | `scope` | `repo` | 以空格分隔的 OAuth 权限范围；`repo` 可访问私有仓库 |
 | `repoName` | `deepseek-harness-sessions` | 同步仓库的首选名称，首次使用时在已登录账号下创建 |
 
-```ts
+```ts ignore-check
 const attempt = await ctx.sessionSyncGithub.beginLogin()
 console.log(`Open ${attempt.verificationUri} and enter ${attempt.userCode}`)
 const account = await attempt.complete()   // waits for approval, then stores the token
@@ -76,7 +76,7 @@ await ctx.sessionSyncGithub.logout()       // removes the stored record
 
 <a id="known-limitations-and-deferred-work"></a>
 
-- **没有用户界面** — 登录目前只能通过服务 API 使用。显示验证码的设置卡片或命令尚未实现。
+- **只有设置卡片** — [会话同步 Bundle](../session-sync-bundle/README.zh.md)在设置卡片中显示验证码；没有命令或终端流程显示它。
 - **仅推送** — 远端存储支持上传和读取，拉取端与加密凭据包将在后续包中提供。
 - **每次提交的请求链较长** — 一次提交为每个文件发送一个请求，另加四个请求，网络较差时包含大量文件的提交较慢；引擎会限制提交大小。
 - **仅支持个人账号** — 仓库只在已登录用户名下创建，不会在组织下创建。

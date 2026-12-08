@@ -423,6 +423,9 @@ export default defineConfig({
         // The read-aloud entry imports generated Remote definitions as well; read-aloud.e2e.ts
         // exercises the built entry, while source tests cover mountReadAloud.
         'packages/experimental/client-ui-read-aloud/src/client/index.ts',
+        // The session sync entry imports its generated Remote contribution, which exists only in lib; source tests
+        // cover mountSessionSync, and the real-composition spec in session-sync-remote covers the Host side.
+        'packages/experimental/client-ui-session-sync/src/client/index.ts',
         // The permission entry binds generated Remote code; cua-permissions.e2e.ts covers
         // its built entry, while source tests exercise mountCuaPermissions and its UI.
         'packages/experimental/cua/src/client/index.ts',

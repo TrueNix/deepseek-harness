@@ -187,7 +187,10 @@ export interface CredentialsSyncOptions {
 export class CredentialsSync {
   constructor(private readonly options: CredentialsSyncOptions) {}
 
-  /** @returns whether this device holds the passphrase. */
+  /**
+   * Report whether this device holds the passphrase.
+   * @returns the passphrase state.
+   */
   async status(): Promise<CredentialsStatus> {
     return { passphraseSet: await this.storedPassphrase() !== undefined }
   }

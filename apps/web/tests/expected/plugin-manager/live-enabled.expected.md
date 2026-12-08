@@ -43,6 +43,11 @@
     - status
     - switch "启用 自动授权审查"
   - listitem:
+    - button "查看 通过 GitHub 同步会话": 通过 GitHub 同步会话
+    - text: 实验性 把会话上传到你自己的 GitHub 私有仓库，在其他设备上查看。会话上传时不加密。
+    - status
+    - switch "启用 通过 GitHub 同步会话"
+  - listitem:
     - button "查看 变更请求与工作树": 变更请求与工作树
     - text: 实验性 在会话侧栏集中跟踪关联的代码变更请求，支持 GitHub PR 以及 GitLab MR：查看检查状态、评审意见与代码差异，并把修改建议交给智能体继续处理。也可查看本地改动，用独立工作树隔离任务。GitHub 功能需要本机安装 gh 并登录。GitLab 合并请求需要本机安装 glab 并登录。
     - status

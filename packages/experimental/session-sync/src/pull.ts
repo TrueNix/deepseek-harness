@@ -267,7 +267,11 @@ async function countEvents(handle: LogReader): Promise<number> {
   }
 }
 
-/** Decode a directory name, keeping the name when it is not valid URI encoding. */
+/**
+ * Decode a directory name, keeping the name when it is not valid URI encoding.
+ * @param name - the directory name.
+ * @returns the session id.
+ */
 export function safeDecode(name: string): string {
   try {
     return decodeURIComponent(name)

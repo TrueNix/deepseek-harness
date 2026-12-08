@@ -353,6 +353,8 @@
     { "path": "./packages/experimental/im-telegram-store" },
     { "path": "./packages/experimental/session-sync-github" },
     { "path": "./packages/experimental/session-sync" },
+    { "path": "./packages/experimental/session-sync-remote" },
+    { "path": "./packages/experimental/session-sync-bundle" },
     { "path": "./vendor/im/core" },
     { "path": "./vendor/im/adapter-lark" },
     { "path": "./vendor/im/adapter-qq" },

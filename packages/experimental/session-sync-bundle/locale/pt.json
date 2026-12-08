@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Sincronizar sessões com o GitHub",
+    "description": "Envie sessões para um repositório privado do GitHub só seu e leia-as em outros dispositivos. As sessões são enviadas sem criptografia."
+  }
+}

@@ -126,7 +126,10 @@ export interface SessionSync {
    * @returns the report, with `dryRun` set.
    */
   preview(signal?: AbortSignal): Promise<PushReport>
-  /** @returns the state after the passes so far. */
+  /**
+   * Report what the passes so far did.
+   * @returns the device id, whether a pass runs, and the newest success, pull, and error.
+   */
   status(): SessionSyncStatus
 }
 

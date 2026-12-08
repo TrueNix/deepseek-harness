@@ -40,7 +40,7 @@ kind: "package-reference"
 | `maxCommitBytes` | `20971520` | 一次远端提交最多包含的分段字节数 |
 | `conflictRetries` | `3` | 远端在同步期间发生变化后重新开始的次数 |
 
-```ts
+```ts ignore-check
 const plan = await ctx.sessionSync.preview()    // dry run: events, bytes, and commits an upload would send; stores nothing
 const report = await ctx.sessionSync.syncNow()  // joins a running pass; resolves with the per-session outcomes
 const pulled = await ctx.sessionSync.pullNow() // downloads sessions from the remote

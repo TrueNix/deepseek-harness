@@ -152,6 +152,14 @@ flowchart LR
   pkg_message_feedback["message-feedback"]
   pkg_experimental_api_speech_to_text["experimental-api-speech-to-text"]
   svc_speechController["ctx.speechController<br/>Experimental transcription Remote"]
+  pkg_session_sync["session-sync"]
+  svc_sessionSync["ctx.sessionSync<br/>Experimental session sync engine"]
+  pkg_session_sync_remote["session-sync-remote"]
+  svc_sessionSyncRemote["ctx.sessionSyncRemote<br/>Experimental session sync remote store"]
+  pkg_session_sync_github["session-sync-github"]
+  svc_sessionSyncGithub["ctx.sessionSyncGithub<br/>Experimental GitHub sign-in for session sync"]
+  svc_sessionSyncControl["ctx.sessionSyncControl<br/>Experimental session sync Remote"]
+  pkg_client_ui_session_sync["client-ui-session-sync"]
   pkg_read_aloud["read-aloud"]
   svc_readAloud["ctx.readAloud<br/>Experimental read-aloud Remote"]
   pkg_client_ui_sidechat["client-ui-sidechat"]
@@ -527,6 +535,11 @@ flowchart LR
   pkg_session_query --> svc_sessionQuery
   pkg_session_query_sqlite --> svc_sessionQuery
   pkg_session_reference --> svc_sessionReferenceResolver
+  pkg_session_sync --> svc_sessionSync
+  pkg_session_sync --> svc_sessionSyncRemote
+  pkg_session_sync_github --> svc_sessionSyncGithub
+  pkg_session_sync_github --> svc_sessionSyncRemote
+  pkg_session_sync_remote --> svc_sessionSyncControl
   pkg_session_telemetry --> svc_sessionTelemetry
   pkg_session_telemetry_otel --> svc_sessionTelemetry
   pkg_session_title --> svc_sessionTitle
@@ -692,6 +705,10 @@ flowchart LR
   svc_sessionQuery --> pkg_session_reference
   svc_sessionQuery --> pkg_tool_session_query
   svc_sessionStatus --> pkg_client_ui_session_status
+  svc_sessionSync --> pkg_session_sync_remote
+  svc_sessionSyncControl --> pkg_client_ui_session_sync
+  svc_sessionSyncGithub --> pkg_session_sync_remote
+  svc_sessionSyncRemote --> pkg_session_sync
   svc_sessions --> pkg_agent
   svc_sessions --> pkg_agent_loop
   svc_sessions --> pkg_message_feedback
@@ -829,6 +846,10 @@ flowchart LR
 | `ctx.toolResultPruner` | `core` | [`compaction-tool-result-pruner`](../packages/compaction/compaction-tool-result-pruner) | - | [`compaction-basic`](../packages/compaction/compaction-basic) | - | Rewrites oversized current tool results through replayable single-node surface replacements before summary compaction. |
 | `ctx.sessions` | `core` | [`session`](../packages/core/session) | - | [`agent-loop`](../packages/core/agent-loop), [`agent`](../packages/core/agent), [`session-persistence`](../packages/session/session-persistence), [`session-query`](../packages/session-query/session-query), [`session-query-sqlite`](../packages/session-query/session-query-sqlite), [`subagent`](../packages/subagent/subagent), [`message-feedback`](../packages/feedback/message-feedback) | - | Owns append-only Session instances and emits the durable session event feed. |
 | `ctx.speechController` | `core` | [`experimental-api-speech-to-text`](../packages/experimental/api-speech-to-text) | - | - | - | Validates bounded browser audio before provider dispatch. |
+| `ctx.sessionSync` | `core` | [`session-sync`](../packages/experimental/session-sync) | - | [`session-sync-remote`](../packages/experimental/session-sync-remote) | - | Pushes durable sessions to a remote store as immutable segments, pulls other devices' sessions, and syncs API keys through an encrypted bundle. |
+| `ctx.sessionSyncRemote` | `seam` | [`session-sync`](../packages/experimental/session-sync) | [`session-sync-github`](../packages/experimental/session-sync-github) | [`session-sync`](../packages/experimental/session-sync) | - | A path-addressed store with atomic multi-file commits; the engine owns the layout and the provider moves bytes. |
+| `ctx.sessionSyncGithub` | `core` | [`session-sync-github`](../packages/experimental/session-sync-github) | - | [`session-sync-remote`](../packages/experimental/session-sync-remote) | - | Signs in with the OAuth device flow and finds or creates the private sync repository. |
+| `ctx.sessionSyncControl` | `core` | [`session-sync-remote`](../packages/experimental/session-sync-remote) | - | [`client-ui-session-sync`](../packages/experimental/client-ui-session-sync) | - | Exposes sign-in, preview, sync, and the auto-sync switch to the settings card without ever sending the token. |
 | `ctx.readAloud` | `core` | [`read-aloud`](../packages/experimental/read-aloud) | - | - | - | Plans a stored reply as segments and synthesizes one segment per call, so the browser paces what is submitted. |
 | `ctx.sidechat` | `core` | [`client-ui-sidechat`](../packages/experimental/client-ui-sidechat) | - | [`client-ui-sidechat`](../packages/experimental/client-ui-sidechat) | - | Forks a side conversation at its source's latest event with the inherited queue canceled, records it on its source, and projects the source's list; its Client half calls the fork from `/side` and lists the records in the Session panel. |
 | `ctx.sessionStatus` | `core` | [`client-ui-session-status`](../packages/client/ui-session-status) | - | [`client-ui-session-status`](../packages/client/ui-session-status) | - | Stores owner reading acknowledgements and manual unread marks outside Session history; its Client half follows committed changes over Remote, acknowledges loaded completions, and serves the Session status table. |

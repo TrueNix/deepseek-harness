@@ -4297,7 +4297,7 @@ export interface Config {
 ## `@deepseek-ai/dsh-session-sync`
 
 - `inject`: `sessionPersistence` · `sessionSyncRemote` · `credentials`
-- `source`: [`packages/experimental/session-sync/src/index.ts:69`](../packages/experimental/session-sync/src/index.ts)
+- `source`: [`packages/experimental/session-sync/src/index.ts:149`](../packages/experimental/session-sync/src/index.ts)
 
 ```ts config-catalog
 /** Timer and size limits. */
@@ -4338,6 +4338,30 @@ export interface Config {
 }
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-session-sync-github -->
+
+<!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-session-sync-remote -->
+<a id="deepseek-aidsh-session-sync-remote"></a>
+
+## `@deepseek-ai/dsh-session-sync-remote`
+
+- `inject`: `sessionSync` · `sessionSyncGithub` · `typert`
+- `refs`: `Volatile` (`@deepseek-ai/cordis`)
+- `source`: [`packages/experimental/session-sync-remote/src/index.ts:27`](../packages/experimental/session-sync-remote/src/index.ts)
+
+```ts config-catalog
+/** Timing of the Host's timed sync and of what Clients observe. */
+export interface Config {
+  /** Saved preference: whether a timer runs `sessionSync.sync()`. Written by `setAutoSync()` into this plugin's profile entry. */
+  autoSync: Volatile<boolean>
+  /** Milliseconds between timed sync passes while `autoSync` is on. */
+  intervalMs: number
+  /** Milliseconds between two reads of the sync status for a following Client. */
+  pollMs: number
+  /** Milliseconds a GitHub account check stays current before a following Client causes the next one. */
+  accountRefreshMs: number
+}
+```
+<!-- END GENERATED config-catalog:@deepseek-ai/dsh-session-sync-remote -->
 
 <!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-session-telemetry-otel -->
 <a id="deepseek-aidsh-session-telemetry-otel"></a>
@@ -6455,6 +6479,7 @@ export interface Config {
 | `@deepseek-ai/dsh-client-ui-session` | — | [`packages/client/ui-session/src/index.ts`](../packages/client/ui-session/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-session-panel` | — | [`packages/client/ui-session-panel/src/index.ts`](../packages/client/ui-session-panel/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-session-status` | `remoteAccess` · `sessions` · `sessionPersistence` · `typert` | [`packages/client/ui-session-status/src/index.ts`](../packages/client/ui-session-status/src/index.ts) |
+| `@deepseek-ai/dsh-client-ui-session-sync` | — | [`packages/experimental/client-ui-session-sync/src/index.ts`](../packages/experimental/client-ui-session-sync/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-settings` | — | [`packages/client/ui-settings/src/index.ts`](../packages/client/ui-settings/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-settings-agent-loop` | — | [`packages/client/ui-settings-agent-loop/src/index.ts`](../packages/client/ui-settings-agent-loop/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-settings-general` | — | [`packages/client/ui-settings-general/src/index.ts`](../packages/client/ui-settings-general/src/index.ts) |
@@ -6633,6 +6658,7 @@ export interface Config {
 | `@deepseek-ai/dsh-session-format-v2-to-v3` | — | [`packages/session/session-format-v2-to-v3/src/index.ts`](../packages/session/session-format-v2-to-v3/src/index.ts) |
 | `@deepseek-ai/dsh-session-format-v3-to-v4` | — | [`packages/session/session-format-v3-to-v4/src/index.ts`](../packages/session/session-format-v3-to-v4/src/index.ts) |
 | `@deepseek-ai/dsh-session-snapshot` | — | [`packages/test-support/session-snapshot/src/index.ts`](../packages/test-support/session-snapshot/src/index.ts) |
+| `@deepseek-ai/dsh-session-sync-bundle` | — | [`packages/experimental/session-sync-bundle/src/index.ts`](../packages/experimental/session-sync-bundle/src/index.ts) |
 | `@deepseek-ai/dsh-session-telemetry` | — | [`packages/session/session-telemetry/src/index.ts`](../packages/session/session-telemetry/src/index.ts) |
 | `@deepseek-ai/dsh-session-title-llm` | — | [`packages/session/session-title-llm/src/index.ts`](../packages/session/session-title-llm/src/index.ts) |
 | `@deepseek-ai/dsh-ssh-helper-runtime` | — | [`packages/ssh/ssh-helper-runtime/src/index.ts`](../packages/ssh/ssh-helper-runtime/src/index.ts) |

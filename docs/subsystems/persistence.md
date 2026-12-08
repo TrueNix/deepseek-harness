@@ -432,4 +432,217 @@ abstract list(options?: SessionPersistenceListOptions): Promise<readonly Session
 Types: [SessionId](core.md)
 
 Source: [`packages/session/session-persistence/src/index.ts`](../../packages/session/session-persistence/src/index.ts)
+
+<a id="ctxsessionsync--sessionsync"></a>
+
+### `ctx.sessionSync` — `SessionSync`
+
+The `sessionSync` service.
+
+```ts cordis-catalog
+/**
+ * Run a push pass now. A call while a pass is running joins that pass.
+ * @param signal - cancels a pass this call starts.
+ * @returns the report of the pass.
+ * @throws the failure of the pass, for example `SYNC_REMOTE_CONFLICT` or a provider error.
+ */
+syncNow(signal?: AbortSignal): Promise<PushReport>
+
+/**
+ * Download sessions from the remote: import the missing ones, append to those that are behind, and import a diverged
+ * remote history as a separate session. A call while a pull is running joins it.
+ * @param signal - cancels a pull this call starts.
+ * @returns the report of the pull.
+ * @throws the failure of the pull, for example a provider error.
+ */
+pullNow(signal?: AbortSignal): Promise<PullReport>
+
+/**
+ * Pull, then push, so a device first takes what other devices wrote and only then uploads its own events.
+ * @param signal - cancels the pass.
+ * @returns both reports.
+ * @throws the failure of either pass; a failed pull skips the push.
+ */
+sync(signal?: AbortSignal): Promise<SyncReport>
+
+/**
+ * Continue a session on this device: take it over automatically, without asking, after bringing it level with the
+ * remote. If the local and remote histories differ, the remote one is imported as a separate session and the local one
+ * stays untouched.
+ * @param id - the session id.
+ * @param signal - cancels the takeover.
+ * @returns how the takeover ended.
+ * @throws the failure of the remote, for example a provider error.
+ */
+continueHere(id: string, signal?: AbortSignal): Promise<ContinueOutcome>
+
+/**
+ * List the device that holds each synced session.
+ * @param signal - cancels the listing.
+ * @returns one entry per readable remote session.
+ */
+holders(signal?: AbortSignal): Promise<SessionHolder[]>
+
+/**
+ * Plan a push pass without storing anything: how many events, bytes, and commits an upload would send. Does not join
+ * or block a running pass, and a later pass uploads exactly what a preview reported, plus anything added since.
+ * @param signal - cancels the preview.
+ * @returns the report, with `dryRun` set.
+ */
+preview(signal?: AbortSignal): Promise<PushReport>
+
+/**
+ * Report what the passes so far did.
+ * @returns the device id, whether a pass runs, and the newest success, pull, and error.
+ */
+status(): SessionSyncStatus
+```
+
+Source: [`packages/experimental/session-sync/src/index.ts`](../../packages/experimental/session-sync/src/index.ts)
+
+<a id="ctxsessionsynccontrol--sessionsynccontroller"></a>
+
+### `ctx.sessionSyncControl` — `SessionSyncController`
+
+Sign-in and sync controls for the owner; no call reads from or submits to an Agent or appends a Session event.
+
+```ts cordis-catalog
+/**
+ * Follow the sign-in, repository, and sync state, so the card shows a device code, the last sync, and failures
+ * without polling.
+ * @param signal - Client observation lifetime.
+ * @returns the current view, then each change of it.
+ */
+@Remote({ mode: 'stream' }) async *follow(signal: AbortSignal): AsyncIterable<SessionSyncView>
+
+/**
+ * Request a GitHub device code, publish it through `follow()`, and wait for the owner's approval in the background.
+ * A later call replaces the attempt in progress.
+ * @param signal - Client cancellation of the request for the code.
+ * @returns the code to show.
+ */
+@Remote async beginLogin(signal: AbortSignal): Promise<SessionSyncLogin>
+
+/** Abandon the login in progress; no effect without one. */
+@Remote cancelLogin(): Promise<void>
+
+/**
+ * Remove the stored GitHub sign-in and, so that signing in again never resumes uploads unseen, turn automatic sync
+ * off. The token stays valid on GitHub until revoked there.
+ */
+@Remote async logout(): Promise<void>
+
+/**
+ * Plan an upload without storing anything.
+ * @param signal - Client cancellation.
+ * @returns what an upload now would send; enables `setAutoSync(true)` until the sign-in changes.
+ */
+@Remote async preview(signal: AbortSignal): Promise<SessionSyncPreview>
+
+/**
+ * Pull what other devices wrote, then upload this device's events. The outcome is in the next view.
+ * @param signal - Client cancellation.
+ */
+@Remote async syncNow(signal: AbortSignal): Promise<void>
+
+/**
+ * Save whether the Host syncs on a timer.
+ * @param enabled - `true` requires a finished `preview()` since the last sign-in change.
+ * @throws RemoteError `sessionSync/preview-required` when enabling without a preview.
+ */
+@Remote async setAutoSync(enabled: boolean): Promise<void>
+```
+
+Source: [`packages/experimental/session-sync-remote/src/index.ts`](../../packages/experimental/session-sync-remote/src/index.ts)
+
+<a id="ctxsessionsyncgithub--githubsignin"></a>
+
+### `ctx.sessionSyncGithub` — `GithubSignIn`
+
+The `sessionSyncGithub` service.
+
+```ts cordis-catalog
+/**
+ * Request a device code and return the login attempt for it. Starting a new attempt does not affect a stored
+ * sign-in until {@link LoginAttempt.complete} succeeds.
+ * @param signal - cancels the request.
+ * @returns the attempt, carrying the code to show.
+ * @throws GithubAuthError when GitHub is unreachable or refuses the client id.
+ */
+beginLogin(signal?: AbortSignal): Promise<LoginAttempt>
+
+/**
+ * Report the stored sign-in and confirm GitHub still accepts it.
+ * @param signal - cancels the check.
+ * @returns the account while the token is valid, otherwise `{ signedIn: false }`. A revoked token is removed.
+ * @throws GithubAuthError `GITHUB_AUTH_REQUEST_FAILED` when GitHub cannot be reached or limits the request, so an offline or
+ *   rate-limited device keeps its sign-in. Only HTTP 401 removes it.
+ */
+status(signal?: AbortSignal): Promise<GithubSignInStatus>
+
+/**
+ * Read the stored token for the sync engine.
+ * @returns the token, or `undefined` while signed out.
+ */
+token(): Promise<string | undefined>
+
+/**
+ * Find this account's private sync repository, or create and mark it. Idempotent: every device signed in to the
+ * same account reaches the same repository, so nothing is configured or stored.
+ * @param signal - cancels the requests.
+ * @returns the repository.
+ * @throws GithubRepoError `GITHUB_REPO_NOT_SIGNED_IN` while signed out, `GITHUB_REPO_PUBLIC` for a marked repository
+ *   that is public, and `GITHUB_REPO_NAME_TAKEN` when every candidate name belongs to an unrelated repository.
+ */
+ensureRepo(signal?: AbortSignal): Promise<SyncRepo>
+
+/**
+ * Confirm a repository is still private; the sync engine calls this before every push.
+ * @param repo - the repository from {@link ensureRepo}.
+ * @param signal - cancels the request.
+ * @throws GithubRepoError `GITHUB_REPO_PUBLIC` when it is no longer private, `GITHUB_REPO_MISMATCH` when its id or owner changed,
+ *   or a request code when GitHub cannot confirm it.
+ */
+assertRepoPrivate(repo: SyncRepo, signal?: AbortSignal): Promise<void>
+
+/** Remove the stored sign-in; a no-op while signed out. The token stays valid on GitHub until revoked there. */
+logout(): Promise<void>
+```
+
+Source: [`packages/experimental/session-sync-github/src/auth.ts`](../../packages/experimental/session-sync-github/src/auth.ts)
+
+<a id="ctxsessionsyncremote--syncremote"></a>
+
+### `ctx.sessionSyncRemote` — `SyncRemote`
+
+A path-addressed remote store.
+
+```ts cordis-catalog
+/**
+ * List the entries directly below a directory.
+ * @param directory - repository-relative directory path; a missing directory lists nothing.
+ * @param signal - cancellation.
+ * @returns entry names, without the directory prefix.
+ */
+listChildren(directory: string, signal?: AbortSignal): Promise<readonly string[]>
+
+/**
+ * Read one file.
+ * @param path - repository-relative path.
+ * @param signal - cancellation.
+ * @returns the content, or `undefined` when the file does not exist.
+ */
+read(path: string, signal?: AbortSignal): Promise<Uint8Array | undefined>
+
+/**
+ * Add or replace files in one atomic commit: either every file is stored or none is.
+ * @param files - the files; paths are unique.
+ * @param message - commit message.
+ * @param signal - cancellation.
+ * @throws SyncRemoteConflictError when the remote changed since the commit was prepared and nothing was stored.
+ */
+commit(files: readonly RemoteFile[], message: string, signal?: AbortSignal): Promise<void>
+```
+
+Source: [`packages/experimental/session-sync/src/remote.ts`](../../packages/experimental/session-sync/src/remote.ts)
 <!-- END GENERATED cordis-surface -->

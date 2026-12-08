@@ -2,6 +2,12 @@ import { describe, expect, it } from 'vitest'
 import { assertRepoPrivate, ensureRepo, GithubRepoError, MARKER_PATH, REPO_DESCRIPTION } from '../src/repo.ts'
 import type { RepoAccess, RepoViewer, SyncRepo } from '../src/repo.ts'
 
+/** The address of a fetch input. */
+function urlOf(input: string | URL | Request): string {
+  if (typeof input === 'string') return input
+  return input instanceof URL ? input.href : input.url
+}
+
 /** One repository in the fake GitHub; every field not given is that of an ordinary repository of the viewer. */
 interface FakeRepo {
   id: number
@@ -47,7 +53,7 @@ function fakeGithub(initial: Record<string, FakeRepo> = {}) {
       now: () => 0,
       sleep: (ms) => { sleeps.push(ms); return Promise.resolve() },
       fetch: (input, init) => {
-        const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+        const url = urlOf(input)
         const method = init?.method ?? 'GET'
         const path = url.replace('https://api.github.com', '')
         const call = `${method} ${path}`

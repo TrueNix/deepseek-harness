@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Synchroniser les sessions avec GitHub",
+    "description": "Envoyez les sessions vers un dépôt GitHub privé qui vous appartient et lisez-les sur d’autres appareils. Les sessions sont envoyées sans chiffrement."
+  }
+}

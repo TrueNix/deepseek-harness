@@ -24,6 +24,11 @@ const event = (seq: number, text = `remark ${seq}`): SessionEvent<'feedback/reco
 
 const idOf = (name: string): SessionId => brandString<SessionId>(name)
 
+/** The event count a lying snapshot reports. */
+function reportedCount(counts: 'zero' | 'inflated' | undefined): number {
+  return counts === 'zero' ? 0 : 99
+}
+
 /** One device: its own persistence, a pusher, and a puller over the shared remote. */
 async function device(remote: FakeRemote, name: string, options: { counts?: 'hidden' | 'zero' | 'inflated'; busy?: boolean } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'session-sync-pull-'))
@@ -40,7 +45,7 @@ async function device(remote: FakeRemote, name: string, options: { counts?: 'hid
     : Object.create(real, {
       list: {
         value: async (...args: Parameters<SessionPersistence['list']>) => (await real.list(...args)).map(({ eventCount: _count, ...rest }) => (
-          options.counts === 'hidden' ? rest : { ...rest, eventCount: options.counts === 'zero' ? 0 : 99 }
+          options.counts === 'hidden' ? rest : { ...rest, eventCount: reportedCount(options.counts) }
         )),
       },
     }) as SessionPersistence

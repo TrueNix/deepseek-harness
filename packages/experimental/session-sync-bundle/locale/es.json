@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Sincronizar sesiones con GitHub",
+    "description": "Sube las sesiones a un repositorio privado de GitHub propio y léelas en otros dispositivos. Las sesiones se suben sin cifrar."
+  }
+}

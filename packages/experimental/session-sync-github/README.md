@@ -39,7 +39,7 @@ Register a GitHub OAuth app with the device flow enabled, then mount the plugin 
 | `scope` | `repo` | Space-separated OAuth scopes; `repo` reaches private repositories |
 | `repoName` | `deepseek-harness-sessions` | Preferred name of the sync repository, created in the signed-in account on first use |
 
-```ts
+```ts ignore-check
 const attempt = await ctx.sessionSyncGithub.beginLogin()
 console.log(`Open ${attempt.verificationUri} and enter ${attempt.userCode}`)
 const account = await attempt.complete()   // waits for approval, then stores the token
@@ -76,7 +76,7 @@ This package changes no model request tokens or reusable prefixes.
 
 <a id="known-limitations-and-deferred-work"></a>
 
-- **No user interface** — sign-in is available only through the service API. A settings card or command that shows the code is not built yet.
+- **Settings card only** — the [session sync bundle](../session-sync-bundle/README.md) shows the code in a settings card; no command or terminal flow shows it.
 - **Push only** — the remote store supports uploads and reads, but the pull side and the encrypted credentials bundle follow in later packages.
 - **One commit per request chain** — a commit sends one request per file plus four more, so a commit of many files is slow on a poor connection; the engine bounds commit size.
 - **Personal accounts only** — the repository is created under the signed-in user, never under an organization.

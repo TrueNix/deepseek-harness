@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Session sync service",
+    "description": "Sign in to GitHub, preview what is uploaded, and keep sessions synced to a private repository."
+  }
+}

@@ -1,0 +1,13 @@
+- insert:
+    - id: session-sync-github
+      name: '@deepseek-ai/dsh-session-sync-github'
+      config:
+        clientId: Ov23li1PqEWhKQ4NS91e
+    - id: session-sync
+      name: '@deepseek-ai/dsh-session-sync'
+      config:
+        autoSync: false
+    - id: session-sync-remote
+      name: '@deepseek-ai/dsh-session-sync-remote'
+    - id: ui-session-sync
+      name: '@deepseek-ai/dsh-client-ui-session-sync'

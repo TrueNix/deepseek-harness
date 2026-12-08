@@ -1,0 +1,95 @@
+/* Bundle detail: sign-in, account state, and sync controls. */
+.settings {
+  display: grid;
+  gap: 12px;
+  font-size: 13px;
+}
+
+.settings p {
+  margin: 0;
+}
+
+.login,
+.signedIn {
+  display: grid;
+  gap: 12px;
+  justify-items: start;
+}
+
+.muted {
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+}
+
+.code {
+  padding: 8px 14px;
+  border: 0.5px solid var(--dsw-alias-border-l1);
+  border-radius: 6px;
+  font-family: var(--dsw-font-mono, monospace);
+  font-size: 24px;
+  letter-spacing: 0.12em;
+  user-select: all;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+/* The anchor opens the verification address in the system browser and matches the primary small button beside it. */
+.open {
+  display: inline-flex;
+  align-items: center;
+  height: 28px;
+  padding: 0 12px;
+  border-radius: 8px;
+  background: var(--dsw-alias-button-primary-bg, var(--dsw-alias-link));
+  color: var(--dsw-alias-button-primary-label, #fff);
+  text-decoration: none;
+}
+
+/* The row follows the preference rows of the other bundle details: a 100px label column, then the value. */
+.row {
+  display: grid;
+  grid-template-columns: 100px minmax(0, 1fr);
+  align-items: baseline;
+  gap: 12px;
+  justify-self: stretch;
+}
+
+.label {
+  color: var(--dsw-alias-label-secondary);
+}
+
+.value {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.autoSync {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+}
+
+.error {
+  display: grid;
+  gap: 2px;
+  color: var(--dsw-alias-state-error-primary);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.link {
+  color: var(--dsw-alias-link);
+  text-decoration: none;
+}
+
+@media (hover: hover) {
+  .link:hover {
+    text-decoration: underline;
+  }
+}

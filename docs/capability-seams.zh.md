@@ -154,6 +154,14 @@ flowchart LR
   pkg_message_feedback["message-feedback"]
   pkg_experimental_api_speech_to_text["experimental-api-speech-to-text"]
   svc_speechController["ctx.speechController<br/>Experimental transcription Remote"]
+  pkg_session_sync["session-sync"]
+  svc_sessionSync["ctx.sessionSync<br/>Experimental session sync engine"]
+  pkg_session_sync_remote["session-sync-remote"]
+  svc_sessionSyncRemote["ctx.sessionSyncRemote<br/>Experimental session sync remote store"]
+  pkg_session_sync_github["session-sync-github"]
+  svc_sessionSyncGithub["ctx.sessionSyncGithub<br/>Experimental GitHub sign-in for session sync"]
+  svc_sessionSyncControl["ctx.sessionSyncControl<br/>Experimental session sync Remote"]
+  pkg_client_ui_session_sync["client-ui-session-sync"]
   pkg_read_aloud["read-aloud"]
   svc_readAloud["ctx.readAloud<br/>Experimental read-aloud Remote"]
   pkg_client_ui_sidechat["client-ui-sidechat"]
@@ -529,6 +537,11 @@ flowchart LR
   pkg_session_query --> svc_sessionQuery
   pkg_session_query_sqlite --> svc_sessionQuery
   pkg_session_reference --> svc_sessionReferenceResolver
+  pkg_session_sync --> svc_sessionSync
+  pkg_session_sync --> svc_sessionSyncRemote
+  pkg_session_sync_github --> svc_sessionSyncGithub
+  pkg_session_sync_github --> svc_sessionSyncRemote
+  pkg_session_sync_remote --> svc_sessionSyncControl
   pkg_session_telemetry --> svc_sessionTelemetry
   pkg_session_telemetry_otel --> svc_sessionTelemetry
   pkg_session_title --> svc_sessionTitle
@@ -694,6 +707,10 @@ flowchart LR
   svc_sessionQuery --> pkg_session_reference
   svc_sessionQuery --> pkg_tool_session_query
   svc_sessionStatus --> pkg_client_ui_session_status
+  svc_sessionSync --> pkg_session_sync_remote
+  svc_sessionSyncControl --> pkg_client_ui_session_sync
+  svc_sessionSyncGithub --> pkg_session_sync_remote
+  svc_sessionSyncRemote --> pkg_session_sync
   svc_sessions --> pkg_agent
   svc_sessions --> pkg_agent_loop
   svc_sessions --> pkg_message_feedback
@@ -831,6 +848,10 @@ flowchart LR
 | `ctx.toolResultPruner` | `core` | [`compaction-tool-result-pruner`](../packages/compaction/compaction-tool-result-pruner) | - | [`compaction-basic`](../packages/compaction/compaction-basic) | - | 在摘要压缩前，通过可回放的单节点表层替换来改写过大的当前工具结果。 |
 | `ctx.sessions` | `core` | [`session`](../packages/core/session) | - | [`agent-loop`](../packages/core/agent-loop), [`agent`](../packages/core/agent), [`session-persistence`](../packages/session/session-persistence), [`session-query`](../packages/session-query/session-query), [`session-query-sqlite`](../packages/session-query/session-query-sqlite), [`subagent`](../packages/subagent/subagent), [`message-feedback`](../packages/feedback/message-feedback) | - | 拥有仅追加的 Session 实例，并发出持久的会话事件流。 |
 | `ctx.speechController` | `core` | [`experimental-api-speech-to-text`](../packages/experimental/api-speech-to-text) | - | - | - | 在 Provider 调用前校验受限的浏览器音频。 |
+| `ctx.sessionSync` | `core` | [`session-sync`](../packages/experimental/session-sync) | - | [`session-sync-remote`](../packages/experimental/session-sync-remote) | - | 把持久会话作为不可变分段推送到远端存储，拉取其他设备的会话，并通过加密包同步 API 密钥。 |
+| `ctx.sessionSyncRemote` | `seam` | [`session-sync`](../packages/experimental/session-sync) | [`session-sync-github`](../packages/experimental/session-sync-github) | [`session-sync`](../packages/experimental/session-sync) | - | 按路径寻址、支持多文件原子提交的存储；引擎拥有布局，提供方只负责搬运字节。 |
+| `ctx.sessionSyncGithub` | `core` | [`session-sync-github`](../packages/experimental/session-sync-github) | - | [`session-sync-remote`](../packages/experimental/session-sync-remote) | - | 通过 OAuth 设备流登录，并查找或创建私有同步仓库。 |
+| `ctx.sessionSyncControl` | `core` | [`session-sync-remote`](../packages/experimental/session-sync-remote) | - | [`client-ui-session-sync`](../packages/experimental/client-ui-session-sync) | - | 向设置卡片提供登录、预览、同步和自动同步开关，且从不发送令牌。 |
 | `ctx.readAloud` | `core` | [`read-aloud`](../packages/experimental/read-aloud) | - | - | - | 把已存储的回复规划为若干段，每次调用合成一段，由浏览器控制提交的节奏。 |
 | `ctx.sidechat` | `core` | [`client-ui-sidechat`](../packages/experimental/client-ui-sidechat) | - | [`client-ui-sidechat`](../packages/experimental/client-ui-sidechat) | - | 在来源的最新事件处分支出侧栏对话并取消继承的队列，把它记录在来源上并投影来源的列表；其前端部分从 `/side` 调用该 fork，并在会话面板中列出这些记录。 |
 | `ctx.sessionStatus` | `core` | [`client-ui-session-status`](../packages/client/ui-session-status) | - | [`client-ui-session-status`](../packages/client/ui-session-status) | - | 在会话历史之外保存使用者的阅读确认和手动未读标记；其前端部分通过 Remote 订阅已保存的更新、确认已加载的完成内容，并提供会话状态表。 |

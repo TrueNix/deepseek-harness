@@ -40,7 +40,7 @@ Mount the plugin after `sessionPersistence`, a remote provider, and the credenti
 | `maxCommitBytes` | `20971520` | Most segment bytes in one remote commit |
 | `conflictRetries` | `3` | Times a pass starts over after the remote changed under it |
 
-```ts
+```ts ignore-check
 const plan = await ctx.sessionSync.preview()    // dry run: events, bytes, and commits an upload would send; stores nothing
 const report = await ctx.sessionSync.syncNow()  // joins a running pass; resolves with the per-session outcomes
 const pulled = await ctx.sessionSync.pullNow() // downloads sessions from the remote

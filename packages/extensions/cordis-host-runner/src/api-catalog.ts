@@ -4627,6 +4627,180 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     ],
   },
   {
+    key: 'sessionSync',
+    summary: 'The `sessionSync` service.',
+    description: 'The `sessionSync` service.',
+    methods: [
+      {
+        signature: 'syncNow(signal?: AbortSignal): Promise<PushReport>',
+        description: 'Run a push pass now. A call while a pass is running joins that pass.',
+        parameters: [{ name: 'signal', description: 'cancels a pass this call starts.' }],
+        returns: 'the report of the pass.',
+        throws: ['the failure of the pass, for example `SYNC_REMOTE_CONFLICT` or a provider error.'],
+      },
+      {
+        signature: 'pullNow(signal?: AbortSignal): Promise<PullReport>',
+        description: 'Download sessions from the remote: import the missing ones, append to those that are behind, and import a diverged remote history as a separate session. A call while a pull is running joins it.',
+        parameters: [{ name: 'signal', description: 'cancels a pull this call starts.' }],
+        returns: 'the report of the pull.',
+        throws: ['the failure of the pull, for example a provider error.'],
+      },
+      {
+        signature: 'sync(signal?: AbortSignal): Promise<SyncReport>',
+        description: 'Pull, then push, so a device first takes what other devices wrote and only then uploads its own events.',
+        parameters: [{ name: 'signal', description: 'cancels the pass.' }],
+        returns: 'both reports.',
+        throws: ['the failure of either pass; a failed pull skips the push.'],
+      },
+      {
+        signature: 'continueHere(id: string, signal?: AbortSignal): Promise<ContinueOutcome>',
+        description: 'Continue a session on this device: take it over automatically, without asking, after bringing it level with the remote. If the local and remote histories differ, the remote one is imported as a separate session and the local one stays untouched.',
+        parameters: [{ name: 'id', description: 'the session id.' }, { name: 'signal', description: 'cancels the takeover.' }],
+        returns: 'how the takeover ended.',
+        throws: ['the failure of the remote, for example a provider error.'],
+      },
+      {
+        signature: 'holders(signal?: AbortSignal): Promise<SessionHolder[]>',
+        description: 'List the device that holds each synced session.',
+        parameters: [{ name: 'signal', description: 'cancels the listing.' }],
+        returns: 'one entry per readable remote session.',
+      },
+      {
+        signature: 'readonly credentials: { /** @returns whether this device holds the passphrase. */ status(): Promise<CredentialsStatus> /** * Store the passphrase on this device after checking it opens the existing bundle. The first device chooses it. * @param passphrase - at least 8 characters. * @param signal - cancels the check. * @throws CredentialsSyncError `SYNC_PASSPHRASE_REQUIRED` or `SYNC_PASSPHRASE_INVALID`. */ setPassphrase(passphrase: string, signal?: AbortSignal): Promise<void> /** Remove the passphrase from this device. */ clearPassphrase(): Promise<void> /** * Download missing API keys and upload this device\'s keys; existing local keys are never overwritten. * @param signal - cancels the sync. * @returns how many keys were stored here and uploaded. */ sync(signal?: AbortSignal): Promise<CredentialsReport> }',
+        description: 'Encrypted API keys, shared through a passphrase the user chooses once per device.',
+        parameters: [],
+      },
+      {
+        signature: 'preview(signal?: AbortSignal): Promise<PushReport>',
+        description: 'Plan a push pass without storing anything: how many events, bytes, and commits an upload would send. Does not join or block a running pass, and a later pass uploads exactly what a preview reported, plus anything added since.',
+        parameters: [{ name: 'signal', description: 'cancels the preview.' }],
+        returns: 'the report, with `dryRun` set.',
+      },
+      {
+        signature: 'status(): SessionSyncStatus',
+        description: 'Report what the passes so far did.',
+        parameters: [],
+        returns: 'the device id, whether a pass runs, and the newest success, pull, and error.',
+      },
+    ],
+  },
+  {
+    key: 'sessionSyncControl',
+    summary: 'Sign-in and sync controls for the owner; no call reads from or submits to an Agent or appends a Session event.',
+    description: 'Sign-in and sync controls for the owner; no call reads from or submits to an Agent or appends a Session event.',
+    methods: [
+      {
+        signature: '@Remote({ mode: \'stream\' }) async *follow(signal: AbortSignal): AsyncIterable<SessionSyncView>',
+        description: 'Follow the sign-in, repository, and sync state, so the card shows a device code, the last sync, and failures without polling.',
+        parameters: [{ name: 'signal', description: 'Client observation lifetime.' }],
+        returns: 'the current view, then each change of it.',
+      },
+      {
+        signature: '@Remote async beginLogin(signal: AbortSignal): Promise<SessionSyncLogin>',
+        description: 'Request a GitHub device code, publish it through `follow()`, and wait for the owner\'s approval in the background. A later call replaces the attempt in progress.',
+        parameters: [{ name: 'signal', description: 'Client cancellation of the request for the code.' }],
+        returns: 'the code to show.',
+      },
+      {
+        signature: '@Remote cancelLogin(): Promise<void>',
+        description: 'Abandon the login in progress; no effect without one.',
+        parameters: [],
+      },
+      {
+        signature: '@Remote async logout(): Promise<void>',
+        description: 'Remove the stored GitHub sign-in and, so that signing in again never resumes uploads unseen, turn automatic sync off. The token stays valid on GitHub until revoked there.',
+        parameters: [],
+      },
+      {
+        signature: '@Remote async preview(signal: AbortSignal): Promise<SessionSyncPreview>',
+        description: 'Plan an upload without storing anything.',
+        parameters: [{ name: 'signal', description: 'Client cancellation.' }],
+        returns: 'what an upload now would send; enables `setAutoSync(true)` until the sign-in changes.',
+      },
+      {
+        signature: '@Remote async syncNow(signal: AbortSignal): Promise<void>',
+        description: 'Pull what other devices wrote, then upload this device\'s events. The outcome is in the next view.',
+        parameters: [{ name: 'signal', description: 'Client cancellation.' }],
+      },
+      {
+        signature: '@Remote async setAutoSync(enabled: boolean): Promise<void>',
+        description: 'Save whether the Host syncs on a timer.',
+        parameters: [{ name: 'enabled', description: '`true` requires a finished `preview()` since the last sign-in change.' }],
+        throws: ['RemoteError `sessionSync/preview-required` when enabling without a preview.'],
+      },
+    ],
+  },
+  {
+    key: 'sessionSyncGithub',
+    summary: 'The `sessionSyncGithub` service.',
+    description: 'The `sessionSyncGithub` service.',
+    methods: [
+      {
+        signature: 'beginLogin(signal?: AbortSignal): Promise<LoginAttempt>',
+        description: 'Request a device code and return the login attempt for it. Starting a new attempt does not affect a stored sign-in until LoginAttempt.complete succeeds.',
+        parameters: [{ name: 'signal', description: 'cancels the request.' }],
+        returns: 'the attempt, carrying the code to show.',
+        throws: ['GithubAuthError when GitHub is unreachable or refuses the client id.'],
+      },
+      {
+        signature: 'status(signal?: AbortSignal): Promise<GithubSignInStatus>',
+        description: 'Report the stored sign-in and confirm GitHub still accepts it.',
+        parameters: [{ name: 'signal', description: 'cancels the check.' }],
+        returns: 'the account while the token is valid, otherwise `{ signedIn: false }`. A revoked token is removed.',
+        throws: ['GithubAuthError `GITHUB_AUTH_REQUEST_FAILED` when GitHub cannot be reached or limits the request, so an offline or rate-limited device keeps its sign-in. Only HTTP 401 removes it.'],
+      },
+      {
+        signature: 'token(): Promise<string | undefined>',
+        description: 'Read the stored token for the sync engine.',
+        parameters: [],
+        returns: 'the token, or `undefined` while signed out.',
+      },
+      {
+        signature: 'ensureRepo(signal?: AbortSignal): Promise<SyncRepo>',
+        description: 'Find this account\'s private sync repository, or create and mark it. Idempotent: every device signed in to the same account reaches the same repository, so nothing is configured or stored.',
+        parameters: [{ name: 'signal', description: 'cancels the requests.' }],
+        returns: 'the repository.',
+        throws: ['GithubRepoError `GITHUB_REPO_NOT_SIGNED_IN` while signed out, `GITHUB_REPO_PUBLIC` for a marked repository that is public, and `GITHUB_REPO_NAME_TAKEN` when every candidate name belongs to an unrelated repository.'],
+      },
+      {
+        signature: 'assertRepoPrivate(repo: SyncRepo, signal?: AbortSignal): Promise<void>',
+        description: 'Confirm a repository is still private; the sync engine calls this before every push.',
+        parameters: [{ name: 'repo', description: 'the repository from {@link ensureRepo}.' }, { name: 'signal', description: 'cancels the request.' }],
+        throws: ['GithubRepoError `GITHUB_REPO_PUBLIC` when it is no longer private, `GITHUB_REPO_MISMATCH` when its id or owner changed, or a request code when GitHub cannot confirm it.'],
+      },
+      {
+        signature: 'logout(): Promise<void>',
+        description: 'Remove the stored sign-in; a no-op while signed out. The token stays valid on GitHub until revoked there.',
+        parameters: [],
+      },
+    ],
+  },
+  {
+    key: 'sessionSyncRemote',
+    summary: 'A path-addressed remote store.',
+    description: 'A path-addressed remote store.',
+    methods: [
+      {
+        signature: 'listChildren(directory: string, signal?: AbortSignal): Promise<readonly string[]>',
+        description: 'List the entries directly below a directory.',
+        parameters: [{ name: 'directory', description: 'repository-relative directory path; a missing directory lists nothing.' }, { name: 'signal', description: 'cancellation.' }],
+        returns: 'entry names, without the directory prefix.',
+      },
+      {
+        signature: 'read(path: string, signal?: AbortSignal): Promise<Uint8Array | undefined>',
+        description: 'Read one file.',
+        parameters: [{ name: 'path', description: 'repository-relative path.' }, { name: 'signal', description: 'cancellation.' }],
+        returns: 'the content, or `undefined` when the file does not exist.',
+      },
+      {
+        signature: 'commit(files: readonly RemoteFile[], message: string, signal?: AbortSignal): Promise<void>',
+        description: 'Add or replace files in one atomic commit: either every file is stored or none is.',
+        parameters: [{ name: 'files', description: 'the files; paths are unique.' }, { name: 'message', description: 'commit message.' }, { name: 'signal', description: 'cancellation.' }],
+        throws: ['SyncRemoteConflictError when the remote changed since the commit was prepared and nothing was stored.'],
+      },
+    ],
+  },
+  {
     key: 'sessionTelemetry',
     summary: 'Loadable form of the backend contract: one implementation per context — the cordis `Service` registration under the `telemetry` key throws on a duplicate, cordis\' standard behavior.',
     description: 'Loadable form of the backend contract: one implementation per context — the cordis `Service` registration under the `telemetry` key throws on a duplicate, cordis\' standard behavior. A backend composes a SessionTelemetryCoordinator in its constructor to install the capture side.',
@@ -8082,6 +8256,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface ContinuableCreateSpec {\n    readonly seed?: readonly SessionEvent[];\n}',
   },
   {
+    name: 'ContinueOutcome',
+    declaration: 'export type ContinueOutcome = {\n    readonly status: \'taken\';\n    readonly previousHolder?: string;\n} | {\n    readonly status: \'held\';\n} | {\n    readonly status: \'forked\';\n    readonly forkId: string;\n} | {\n    readonly status: \'busy\';\n} | {\n    readonly status: \'not-synced\';\n} | {\n    readonly status: \'unsupported\';\n    readonly reason: string;\n} | {\n    readonly status: \'failed\';\n    readonly message: string;\n};',
+  },
+  {
     name: 'CordisDynamicPackageId',
     declaration: 'export type CordisDynamicPackageId = Branded<\'CordisDynamicPackageId\'>;',
   },
@@ -8220,6 +8398,18 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'CredentialRef',
     declaration: 'export type CredentialRef = Branded<\'CredentialRef\'>;',
+  },
+  {
+    name: 'CredentialsReport',
+    declaration: 'export interface CredentialsReport {\n    readonly applied: number;\n    readonly uploaded: number;\n}',
+  },
+  {
+    name: 'CredentialsStatus',
+    declaration: 'export interface CredentialsStatus {\n    readonly passphraseSet: boolean;\n}',
+  },
+  {
+    name: 'CredentialsSyncError',
+    declaration: 'export class CredentialsSyncError extends HarnessError {\n}',
   },
   {
     name: 'CronInput',
@@ -9126,6 +9316,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface GenericResultView {\n    card: \'generic\';\n    title?: string;\n    content?: ContentBlock[];\n}',
   },
   {
+    name: 'GithubAccount',
+    declaration: 'export interface GithubAccount {\n    readonly login: string;\n    readonly scope: string;\n    readonly host: string;\n}',
+  },
+  {
+    name: 'GithubSignInStatus',
+    declaration: 'export type GithubSignInStatus = {\n    readonly signedIn: false;\n} | {\n    readonly signedIn: true;\n    readonly account: GithubAccount;\n};',
+  },
+  {
     name: 'GoalActivation',
     declaration: 'export type GoalActivation = \'armed\' | \'disarmed\';',
   },
@@ -9900,6 +10098,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'LogExporterOptions',
     declaration: 'export type LogExporterOptions = Omit<OTLPExporterNodeConfigBase, \'selfObsMeterProvider\'> & {\n    url: string;\n};',
+  },
+  {
+    name: 'LoginAttempt',
+    declaration: 'export interface LoginAttempt {\n    readonly userCode: string;\n    readonly verificationUri: string;\n    readonly expiresAt: number;\n    complete(signal?: AbortSignal): Promise<GithubAccount>;\n}',
   },
   {
     name: 'LspHover',
@@ -10882,6 +11084,18 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export abstract class PtcRuntime extends Service {\n    abstract readonly language: string;\n    abstract readonly isolation: string;\n    get programFormat(): PtcProgramFormat;\n    get retainsState(): boolean;\n    release(owner: object): Promise<void>;\n    registerEnvironmentInitializer(program: string): () => Promise<void>;\n    get executionInstructions(): string;\n    get sandboxMode(): SandboxMode | undefined;\n    get timeout(): {\n        defaultMs: number;\n        maxMs: number;\n    } | undefined;\n    constructor(ctx: Context);\n    abstract resolve(request: PtcRunRequest): PtcRunSpec;\n    abstract run(spec: PtcRunSpec): Promise<PtcRunResult>;\n}',
   },
   {
+    name: 'PullOutcome',
+    declaration: 'export type PullOutcome = {\n    readonly id: string;\n    readonly status: \'imported\';\n    readonly events: number;\n} | {\n    readonly id: string;\n    readonly status: \'updated\';\n    readonly events: number;\n} | {\n    readonly id: string;\n    readonly status: \'unchanged\';\n} | {\n    readonly id: string;\n    readonly status: \'ahead\';\n} | {\n    readonly id: string;\n    readonly status: \'forked\';\n    readonly forkId: string;\n    readonly events: number;\n} | {\n    readonly id: string;\n    readonly status: \'busy\';\n} | {\n    readonly id: string;\n    readonly status: \'unsupported\';\n    readonly reason: string;\n} | {\n    readonly id: string;\n    readonly status: \'failed\';\n    readonly message: string;\n};',
+  },
+  {
+    name: 'PullReport',
+    declaration: 'export interface PullReport {\n    readonly sessions: readonly PullOutcome[];\n    readonly events: number;\n}',
+  },
+  {
+    name: 'PushReport',
+    declaration: 'export interface PushReport {\n    readonly sessions: readonly SessionOutcome[];\n    readonly events: number;\n    readonly commits: number;\n    readonly bytes: number;\n    readonly dryRun: boolean;\n}',
+  },
+  {
     name: 'QueueAction',
     declaration: 'export type QueueAction = {\n    readonly kind: \'edit\';\n    readonly content: readonly TextBlock[];\n} | {\n    readonly kind: \'remove\';\n} | {\n    readonly kind: \'steer\';\n};',
   },
@@ -11052,6 +11266,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'RemoteEventHostInfo',
     declaration: 'export interface RemoteEventHostInfo {\n    readonly home: string;\n}',
+  },
+  {
+    name: 'RemoteFile',
+    declaration: 'export interface RemoteFile {\n    readonly path: string;\n    readonly content: Uint8Array;\n}',
   },
   {
     name: 'RemoteLoginId',
@@ -11678,6 +11896,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type SessionHistoryRecord = SessionEventEntry;',
   },
   {
+    name: 'SessionHolder',
+    declaration: 'export interface SessionHolder {\n    readonly id: string;\n    readonly holder: string;\n    readonly heldHere: boolean;\n    readonly at: number;\n}',
+  },
+  {
     name: 'SessionId',
     declaration: 'export type SessionId = Branded<\'SessionId\'>;',
   },
@@ -11776,6 +11998,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'SessionOrigin',
     declaration: 'export type SessionOrigin = \'subagent\' | \'side\';',
+  },
+  {
+    name: 'SessionOutcome',
+    declaration: 'export type SessionOutcome = {\n    readonly id: string;\n    readonly status: \'pushed\';\n    readonly events: number;\n} | {\n    readonly id: string;\n    readonly status: \'unchanged\';\n} | {\n    readonly id: string;\n    readonly status: \'behind\';\n} | {\n    readonly id: string;\n    readonly status: \'diverged\';\n} | {\n    readonly id: string;\n    readonly status: \'failed\';\n    readonly message: string;\n};',
   },
   {
     name: 'SessionPage',
@@ -12012,6 +12238,26 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'SessionSurfaceSnapshot',
     declaration: 'export interface SessionSurfaceSnapshot {\n    session: SessionHeader;\n    inheritedEventCount: SessionLogOffset;\n    capturedThroughSeq: OptionalSessionSeq;\n    events: SurfaceEvent[];\n}',
+  },
+  {
+    name: 'SessionSyncLogin',
+    declaration: 'export interface SessionSyncLogin {\n    readonly userCode: string;\n    readonly verificationUri: string;\n    readonly expiresAt: number;\n}',
+  },
+  {
+    name: 'SessionSyncPreview',
+    declaration: 'export interface SessionSyncPreview {\n    readonly events: number;\n    readonly bytes: number;\n    readonly commits: number;\n    readonly sessions: number;\n}',
+  },
+  {
+    name: 'SessionSyncProblem',
+    declaration: 'export interface SessionSyncProblem {\n    readonly code: string;\n    readonly message: string;\n}',
+  },
+  {
+    name: 'SessionSyncStatus',
+    declaration: 'export interface SessionSyncStatus {\n    readonly deviceId: string;\n    readonly running: boolean;\n    readonly lastSuccess?: {\n        readonly at: number;\n        readonly report: PushReport;\n    };\n    readonly lastPull?: {\n        readonly at: number;\n        readonly report: PullReport;\n    };\n    readonly lastError?: {\n        readonly at: number;\n        readonly code: string;\n        readonly message: string;\n    };\n}',
+  },
+  {
+    name: 'SessionSyncView',
+    declaration: 'export interface SessionSyncView {\n    readonly signedIn: boolean;\n    readonly account?: {\n        readonly login: string;\n    };\n    readonly repo?: {\n        readonly name: string;\n        readonly url: string;\n    };\n    readonly deviceId: string;\n    readonly running: boolean;\n    readonly autoSync: boolean;\n    readonly lastSyncAt?: number;\n    readonly lastError?: SessionSyncProblem;\n    readonly login?: SessionSyncLogin;\n}',
   },
   {
     name: 'SessionTelemetryRecord',
@@ -12660,6 +12906,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'SyncedConfigValues',
     declaration: 'export type SyncedConfigValues = {\n    readonly [field: string]: JsonValue;\n};',
+  },
+  {
+    name: 'SyncRepo',
+    declaration: 'export interface SyncRepo {\n    readonly owner: string;\n    readonly name: string;\n    readonly id: number;\n    readonly ownerId: number;\n    readonly defaultBranch: string;\n    readonly url: string;\n    readonly created: boolean;\n}',
+  },
+  {
+    name: 'SyncReport',
+    declaration: 'export interface SyncReport {\n    readonly pull: PullReport;\n    readonly push: PushReport;\n    readonly credentials?: CredentialsReport;\n}',
   },
   {
     name: 'SynthesisAudioFormat',
