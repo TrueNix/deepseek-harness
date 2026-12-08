@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-`dsh-session-sync` 按定时器和按需把每个持久会话作为不可变的压缩事件分段上传到远端存储。它提供 `ctx.sessionSync`，并需要 `ctx.sessionSyncRemote` 的提供方，例如 `@deepseek-ai/dsh-session-sync-github`。本包只负责推送端：从不下载或修改本地会话。
+`dsh-session-sync` 按定时器和按需把每个持久会话作为不可变的压缩事件分段上传到远端存储。它还会下载其他设备上传的会话：导入缺失的会话，向落后的会话追加事件，并把已分叉的远端历史作为单独的会话导入。它提供 `ctx.sessionSync`，并需要 `ctx.sessionSyncRemote` 的提供方，例如 `@deepseek-ai/dsh-session-sync-github`。
 
 ## 目录
 
@@ -43,6 +43,8 @@ kind: "package-reference"
 ```ts
 const plan = await ctx.sessionSync.preview()    // dry run: events, bytes, and commits an upload would send; stores nothing
 const report = await ctx.sessionSync.syncNow()  // joins a running pass; resolves with the per-session outcomes
+const pulled = await ctx.sessionSync.pullNow() // downloads sessions from the remote
+const both = await ctx.sessionSync.sync()       // pull, then push; the timer runs this
 ctx.sessionSync.status()                        // { deviceId, running, lastSuccess?, lastError? }
 ```
 
@@ -54,6 +56,8 @@ ctx.sessionSync.status()                        // { deviceId, running, lastSucc
 每个会话在远端存储中有目录 `sessions/<id>/`，其中 `<id>` 是经 URI 编码的会话 ID，纯点号名称会被转义。目录包含 `manifest.json` 和 `seg-<first>-<last>.jsonl.zst`：前者记录布局版本、写入设备、会话头、事件数以及带每个文件 SHA-256 的分段列表；后者是经 Zstandard 压缩的 JSON Lines 事件文件，事件序号从 `first` 到 `last`。分段从不改写，因此推送只上传超出远端事件数的事件。
 
 一次同步是无状态的：先刷新持久化，列出本地会话，再对每个会话读取远端清单作为游标。自上次成功同步以来持久化版本未变的会话会被跳过。远端事件数减一处的本地事件哈希必须等于清单记录的哈希；不一致说明远端领先或历史已分叉，该会话会如此报告且不写入。没有可读清单的目录会使同步停止，而不是被覆盖。分段与清单按每次不超过 `maxCommitBytes` 的提交发出，每次提交通过提供方保持原子，只有同步的所有提交都成功后才更新版本缓存。出现 `SYNC_REMOTE_CONFLICT` 时同步最多重新开始 `conflictRetries` 次。并发的 `syncNow()` 调用与定时器同步共用一次同步。
+
+拉取会列出远端的会话目录，并把每个清单与本地日志比较。本地不存在的会话通过应用的 `sessionData` 和 `agents` 服务导入，因此会像新会话一样被通知；没有这些服务时，该会话的导入以 `SYNC_IMPORT_UNAVAILABLE` 失败。本地日志是远端日志的前缀时，通过持久化追加缺失的事件；其他进程正在写入的会话报告为 `busy`，在下次拉取时重试。本地日志比远端更长且以远端为前缀时为 `ahead`，交给推送处理。当两份日志在同一位置不同时，远端历史会以 ID `<id>-<写入设备 ID 的前 8 个字符>` 导入，两份历史都保留；之后的拉取发现该会话后不再做任何事。带继承前缀的会话、会话头格式版本不同或清单布局版本不同的会话报告为 `unsupported`。在写入任何内容之前，会按记录的哈希和序号检查分段，解压后的分段限制为 256 MiB。
 
 设备 ID 是凭据记录 `session-sync/device-id`，首次使用时创建，因此每个安装无需配置即可在清单中标明自己。
 
@@ -70,7 +74,9 @@ ctx.sessionSync.status()                        // { deviceId, running, lastSucc
 
 <a id="known-limitations-and-deferred-work"></a>
 
-- **仅推送** — 将会话拉取到其他设备、租约接管以及分叉历史的 fork 导入尚未实现。
+- **没有租约** — 没有跨设备的锁或接管。两台设备都继续同一会话时会分叉，各自把对方的历史作为单独的会话接收；本地已分叉的历史不会以分叉 ID 上传。
+- **不拉取继承会话** — 带继承前缀的 fork 会话报告为 `unsupported`。
+- **不附加到工作区** — 导入的会话不会被加入工作区。
 - **会话未脱敏上传** — 事件按存储原样离开设备；脱敏与分段加密开关尚未实现。
 - **预览仅供参考** — `preview()` 只报告某一时刻的大小，并不会让首次上传等待用户阅读；登录界面必须在启用 `autoSync` 之前调用它。
 - **提交按顺序进行** — 一次同步每次只提交一批，积压很大时较慢。

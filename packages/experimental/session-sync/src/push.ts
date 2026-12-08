@@ -133,8 +133,7 @@ export class SessionPusher {
       // After a failed pass nothing is cached, so the next pass reads each manifest again and finds what was committed.
       for (const [id, revision] of revisionOf) this.revisions.set(id, revision)
     }
-    let events = 0
-    for (const outcome of outcomes) if (outcome.status === 'pushed') events += outcome.events
+    const events = outcomes.reduce((sum, outcome) => (outcome.status === 'pushed' ? sum + outcome.events : sum), 0)
     return { sessions: outcomes, events, commits: batches.length, bytes: units.reduce((sum, unit) => sum + unit.bytes, 0), dryRun }
   }
 

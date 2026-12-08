@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`dsh-session-sync` uploads every durable session to a remote store as immutable, compressed event segments, on a timer and on demand. It provides `ctx.sessionSync` and needs a provider of `ctx.sessionSyncRemote`, such as `@deepseek-ai/dsh-session-sync-github`. This package covers the push side only: it never downloads or changes a local session.
+`dsh-session-sync` uploads every durable session to a remote store as immutable, compressed event segments, on a timer and on demand. It also downloads sessions other devices uploaded: it imports missing sessions, appends to sessions that are behind, and imports a diverged remote history as a separate session. It provides `ctx.sessionSync` and needs a provider of `ctx.sessionSyncRemote`, such as `@deepseek-ai/dsh-session-sync-github`.
 
 ## Table of Contents
 
@@ -43,6 +43,8 @@ Mount the plugin after `sessionPersistence`, a remote provider, and the credenti
 ```ts
 const plan = await ctx.sessionSync.preview()    // dry run: events, bytes, and commits an upload would send; stores nothing
 const report = await ctx.sessionSync.syncNow()  // joins a running pass; resolves with the per-session outcomes
+const pulled = await ctx.sessionSync.pullNow() // downloads sessions from the remote
+const both = await ctx.sessionSync.sync()       // pull, then push; the timer runs this
 ctx.sessionSync.status()                        // { deviceId, running, lastSuccess?, lastError? }
 ```
 
@@ -54,6 +56,8 @@ ctx.sessionSync.status()                        // { deviceId, running, lastSucc
 Each session has a directory `sessions/<id>/` in the remote store, where `<id>` is the URI-encoded session id with dot-only names escaped. It holds `manifest.json`, which records the layout version, the writing device, the session header, the event count, and the segment list with a SHA-256 of each file, and `seg-<first>-<last>.jsonl.zst`, a Zstandard-compressed JSON Lines file of events whose sequence numbers run from `first` to `last`. Segments are never rewritten, so a push uploads only events beyond the remote event count.
 
 A pass is stateless: it flushes persistence, lists the local sessions, and for each one reads the remote manifest as the cursor. Sessions whose persistence revision did not change since the last successful pass are skipped. The hash of the local event at the remote event count minus one must equal the manifest's recorded hash; a mismatch means the remote is ahead or the histories diverged, and that session is reported as such and not written. A directory without a readable manifest stops the pass instead of being overwritten. Segments and manifests go out in commits of at most `maxCommitBytes`, each commit atomic through the provider, and the revision cache is updated only after every commit of the pass succeeded. A `SYNC_REMOTE_CONFLICT` restarts the pass up to `conflictRetries` times. Concurrent `syncNow()` calls and timer passes share one pass.
+
+A pull lists the remote session directories and compares each manifest with the local log. A session absent locally is imported through the application's `sessionData` and `agents` services, so it is announced like a new session; without those services the import fails per session with `SYNC_IMPORT_UNAVAILABLE`. A local log that is a prefix of the remote one receives the missing events through persistence, and a session another process is writing is reported `busy` and retried on the next pull. A local log that is a prefix of the remote one in the other direction is `ahead` and left to the push. When the logs differ at the same position, the remote history is imported under the id `<id>-<first 8 characters of the writer's device id>` and both histories stay; a later pull finds that session and does nothing. Sessions with an inherited prefix, a header of another format version, or a manifest of another layout version are reported `unsupported`. Segments are checked against their recorded hash and sequence before anything is written, and a decompressed segment is limited to 256 MiB.
 
 The device id is a credential record `session-sync/device-id`, created on first use, so each installation names itself in manifests without a configured value.
 
@@ -70,7 +74,9 @@ This package changes no model request tokens or reusable prefixes.
 
 <a id="known-limitations-and-deferred-work"></a>
 
-- **Push only** — pulling sessions to another device, lease takeover, and fork-import of diverged histories are not built.
+- **No lease** — there is no cross-device lock or takeover. Two devices that both continue a session diverge, and each receives the other's history as a separate session; the local diverged history is not uploaded under the fork id.
+- **Inherited sessions are not pulled** — forked sessions with an inherited prefix are reported `unsupported`.
+- **No workspace attachment** — an imported session is not added to a workspace.
 - **Sessions upload unredacted** — events leave the device exactly as stored; the redaction and segment encryption toggles are not built.
 - **Preview is advisory** — `preview()` reports sizes at one moment, and nothing makes the first upload wait for the user to read it; the sign-in UI must call it before enabling `autoSync`.
 - **Sequential commits** — a pass commits one batch at a time, so a large backlog is slow.

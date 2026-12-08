@@ -121,3 +121,42 @@ it('has the documented defaults', () => {
     autoSync: false, intervalMs: 60_000, maxSegmentEvents: 2_000, maxCommitBytes: 20 * 1024 * 1024, conflictRetries: 3,
   })
 })
+
+it('pulls what another device pushed, importing through the session services when the application has them', async () => {
+  const { ctx, remote } = await compose()
+  await ctx.sessionSync.syncNow()
+  // A session only the remote holds: copy s1 under another id by rewriting its manifest and segment paths.
+  const manifestJson = JSON.parse(Buffer.from(remote.files.get('sessions/s1/manifest.json') as Uint8Array).toString('utf8')) as {
+    header: { id: string }
+    segments: Array<{ path: string }>
+  }
+  const segmentBytes = remote.files.get(manifestJson.segments[0]?.path ?? '') as Uint8Array
+  const copiedPath = 'sessions/s2/seg-000000000-000000000.jsonl.zst'
+  remote.files.set(copiedPath, segmentBytes)
+  remote.files.set('sessions/s2/manifest.json', Buffer.from(JSON.stringify({
+    ...manifestJson, header: { ...manifestJson.header, id: 's2' }, segments: [{ ...manifestJson.segments[0], path: copiedPath }],
+  })))
+  // Without session services the import is reported as failed and nothing is created.
+  const missing = await ctx.sessionSync.pullNow()
+  expect(missing.sessions.find(outcome => outcome.id === 's2')).toMatchObject({ status: 'failed' })
+  expect(ctx.sessionSync.status().lastPull?.report).toEqual(missing)
+  const created: string[] = []
+  const services = {
+    sessionData: { create: (header: { id: string }) => { created.push(header.id); return Promise.resolve({}) } },
+    agents: { createFromData: () => Promise.resolve({ dispose: () => Promise.resolve() }) },
+  }
+  const get = vi.spyOn(ctx, 'get').mockImplementation(((key: string) => (key === 'sessionData' || key === 'agents' ? services[key] : undefined)) as never)
+  const result = await ctx.sessionSync.sync()
+  get.mockRestore()
+  expect(created).toEqual(['s2'])
+  expect(result.pull.sessions.find(outcome => outcome.id === 's2')).toMatchObject({ status: 'imported' })
+  expect(result.push).toMatchObject({ dryRun: false })
+})
+
+it('skips the push when the pull fails', async () => {
+  const { ctx, remote } = await compose()
+  remote.listFailure = new Error('offline')
+  await expect(ctx.sessionSync.sync()).rejects.toThrow('offline')
+  expect(ctx.sessionSync.status().lastError).toMatchObject({ code: 'SYNC_FAILED' })
+  expect(remote.commits).toEqual([])
+})

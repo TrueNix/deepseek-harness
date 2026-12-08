@@ -11,12 +11,17 @@
  */
 
 import { promisify } from 'node:util'
-import { zstdCompress } from 'node:zlib'
+import { zstdCompress, zstdDecompress } from 'node:zlib'
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
 import z from 'zod'
 import { sha256Hex } from './canonical.ts'
 
 const compress = promisify(zstdCompress)
+
+const decompress = promisify(zstdDecompress)
+
+/** Largest decompressed segment a reader accepts, so a hostile remote cannot exhaust memory with a small file. */
+const MAX_SEGMENT_BYTES = 256 * 1024 * 1024
 
 /** Version of the remote layout and manifest fields; a reader refuses a manifest with another value. */
 export const SYNC_LAYOUT_VERSION = 1
@@ -148,4 +153,25 @@ export async function encodeSegment(events: readonly SessionEvent[]): Promise<En
   const text = `${events.map(event => JSON.stringify(event)).join('\n')}\n`
   const content = await compress(Buffer.from(text, 'utf8'))
   return { content, sha256: sha256Hex(content) }
+}
+
+/**
+ * Decode and verify one segment read from the remote.
+ * @param bytes - the file content.
+ * @param segment - the manifest entry describing it.
+ * @returns the events with seq `first` to `last`, in order.
+ * @throws Error when the hash, the compression, the JSON, or the sequence numbers do not match the manifest entry.
+ */
+export async function decodeSegment(bytes: Uint8Array, segment: ManifestSegment): Promise<SessionEvent[]> {
+  if (sha256Hex(bytes) !== segment.sha256) throw new Error(`segment ${segment.path} does not match its recorded hash`)
+  const text = (await decompress(bytes, { maxOutputLength: MAX_SEGMENT_BYTES })).toString('utf8')
+  const events: SessionEvent[] = []
+  for (const line of text.split('\n')) {
+    if (line.length === 0) continue
+    const event = JSON.parse(line) as SessionEvent
+    if (event.seq !== segment.first + events.length) throw new Error(`segment ${segment.path} has an event out of sequence`)
+    events.push(event)
+  }
+  if (events.length !== segment.last - segment.first + 1) throw new Error(`segment ${segment.path} does not hold its recorded events`)
+  return events
 }

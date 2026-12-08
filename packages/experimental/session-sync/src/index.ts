@@ -6,17 +6,24 @@
  */
 
 import type { Context } from '@deepseek-ai/cordis'
+import type {} from '@deepseek-ai/dsh-agent'
+import type {} from '@deepseek-ai/dsh-session-data'
 import { HarnessError } from '@deepseek-ai/dsh-error'
 import z from '@deepseek-ai/schemastery'
 import { loadDeviceId, PLUGIN_NAME } from './device.ts'
+import { createSessionImporter } from './importer.ts'
+import { SessionPuller } from './pull.ts'
+import type { PullReport } from './pull.ts'
 import { SessionPusher } from './push.ts'
 import type { PushReport } from './push.ts'
 
 export type { PushLimits, PushReport, SessionOutcome } from './push.ts'
+export type { PullOutcome, PullReport, SessionImporter } from './pull.ts'
+export { forkId } from './pull.ts'
 export { SyncRemoteConflictError } from './remote.ts'
 export type { RemoteFile, SyncRemote } from './remote.ts'
 export {
-  decodeManifest, encodeManifest, manifestPath, segmentPath, SESSIONS_ROOT, sessionDirectory, SYNC_LAYOUT_VERSION,
+  decodeManifest, decodeSegment, encodeManifest, manifestPath, segmentPath, SESSIONS_ROOT, sessionDirectory, SYNC_LAYOUT_VERSION,
 } from './layout.ts'
 export type { ManifestSegment, SessionManifest } from './layout.ts'
 export { canonicalJson, eventHash } from './canonical.ts'
@@ -29,6 +36,8 @@ export interface SessionSyncStatus {
   readonly running: boolean
   /** The newest finished pass, when one succeeded. */
   readonly lastSuccess?: { readonly at: number; readonly report: PushReport }
+  /** The newest finished pull, when one succeeded. */
+  readonly lastPull?: { readonly at: number; readonly report: PullReport }
   /** The newest failed pass; cleared by the next success. */
   readonly lastError?: { readonly at: number; readonly code: string; readonly message: string }
 }
@@ -42,6 +51,21 @@ export interface SessionSync {
    * @throws the failure of the pass, for example `SYNC_REMOTE_CONFLICT` or a provider error.
    */
   syncNow(signal?: AbortSignal): Promise<PushReport>
+  /**
+   * Download sessions from the remote: import the missing ones, append to those that are behind, and import a diverged
+   * remote history as a separate session. A call while a pull is running joins it.
+   * @param signal - cancels a pull this call starts.
+   * @returns the report of the pull.
+   * @throws the failure of the pull, for example a provider error.
+   */
+  pullNow(signal?: AbortSignal): Promise<PullReport>
+  /**
+   * Pull, then push, so a device first takes what other devices wrote and only then uploads its own events.
+   * @param signal - cancels the pass.
+   * @returns both reports.
+   * @throws the failure of either pass; a failed pull skips the push.
+   */
+  sync(signal?: AbortSignal): Promise<{ readonly pull: PullReport; readonly push: PushReport }>
   /**
    * Plan a push pass without storing anything: how many events, bytes, and commits an upload would send. Does not join
    * or block a running pass, and a later pass uploads exactly what a preview reported, plus anything added since.
@@ -110,35 +134,72 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     now: () => Date.now(),
   })
   const lifetime = new AbortController()
-  let running: Promise<PushReport> | undefined
+  const puller = new SessionPuller({
+    persistence: ctx.sessionPersistence,
+    remote: ctx.sessionSyncRemote,
+    importer: createSessionImporter({
+      persistence: ctx.sessionPersistence,
+      services: () => {
+        const sessionData = ctx.get('sessionData')
+        const agents = ctx.get('agents')
+        return sessionData === undefined || agents === undefined ? undefined : { sessionData, agents }
+      },
+      signal: lifetime.signal,
+    }),
+  })
+  let pushing: Promise<PushReport> | undefined
+  let pulling: Promise<PullReport> | undefined
   let lastSuccess: SessionSyncStatus['lastSuccess']
+  let lastPull: SessionSyncStatus['lastPull']
   let lastError: SessionSyncStatus['lastError']
 
+  const fail = (error: unknown): never => {
+    lastError = {
+      at: Date.now(),
+      code: error instanceof HarnessError ? error.code : 'SYNC_FAILED',
+      message: error instanceof Error ? error.message : String(error),
+    }
+    throw error
+  }
+
   const run = (signal?: AbortSignal): Promise<PushReport> => {
-    running ??= pusher.pushOnce(signal ?? lifetime.signal).then(
+    pushing ??= pusher.pushOnce(signal ?? lifetime.signal).then(
       (report) => {
         lastSuccess = { at: Date.now(), report }
         lastError = undefined
         return report
       },
-      (error: unknown) => {
-        lastError = {
-          at: Date.now(),
-          code: error instanceof HarnessError ? error.code : 'SYNC_FAILED',
-          message: error instanceof Error ? error.message : String(error),
-        }
-        throw error
+      fail,
+    ).finally(() => { pushing = undefined })
+    return pushing
+  }
+
+  const pull = (signal?: AbortSignal): Promise<PullReport> => {
+    pulling ??= puller.pullOnce(signal ?? lifetime.signal).then(
+      (report) => {
+        lastPull = { at: Date.now(), report }
+        lastError = undefined
+        return report
       },
-    ).finally(() => { running = undefined })
-    return running
+      fail,
+    ).finally(() => { pulling = undefined })
+    return pulling
+  }
+
+  const sync = async (signal?: AbortSignal) => {
+    const pulled = await pull(signal)
+    return { pull: pulled, push: await run(signal) }
   }
 
   ctx.provide('sessionSync', {
     syncNow: signal => run(signal),
+    pullNow: signal => pull(signal),
+    sync,
     preview: signal => pusher.pushOnce(signal ?? lifetime.signal, true),
     status: () => ({
-      deviceId, running: running !== undefined,
+      deviceId, running: pushing !== undefined || pulling !== undefined,
       ...(lastSuccess === undefined ? {} : { lastSuccess }),
+      ...(lastPull === undefined ? {} : { lastPull }),
       ...(lastError === undefined ? {} : { lastError }),
     }),
   })
@@ -147,7 +208,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     ctx.effect(() => {
       const timer = setInterval(() => {
         // The failure is kept in `status()`; a timed pass has no caller to throw to.
-        run().catch(() => undefined)
+        sync().catch(() => undefined)
       }, intervalMs)
       timer.unref()
       return () => { clearInterval(timer) }

@@ -18,10 +18,19 @@
       "path": "../../../vendor/schemastery"
     },
     {
+      "path": "../../util/brand"
+    },
+    {
       "path": "../../util/error"
     },
     {
       "path": "../../credentials/credentials"
+    },
+    {
+      "path": "../../core/agent"
+    },
+    {
+      "path": "../../core/session-data"
     },
     {
       "path": "../../core/session"
