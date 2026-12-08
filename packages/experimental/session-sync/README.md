@@ -44,7 +44,8 @@ Mount the plugin after `sessionPersistence`, a remote provider, and the credenti
 const plan = await ctx.sessionSync.preview()    // dry run: events, bytes, and commits an upload would send; stores nothing
 const report = await ctx.sessionSync.syncNow()  // joins a running pass; resolves with the per-session outcomes
 const pulled = await ctx.sessionSync.pullNow() // downloads sessions from the remote
-const both = await ctx.sessionSync.sync()       // pull, then push; the timer runs this
+const both = await ctx.sessionSync.sync()       // pull, push, then API keys when a passphrase is set; the timer runs this
+await ctx.sessionSync.credentials.setPassphrase('a passphrase')  // once per device; the first device chooses it
 ctx.sessionSync.status()                        // { deviceId, running, lastSuccess?, lastError? }
 ```
 
@@ -58,6 +59,8 @@ Each session has a directory `sessions/<id>/` in the remote store, where `<id>` 
 A pass is stateless: it flushes persistence, lists the local sessions, and for each one reads the remote manifest as the cursor. Sessions whose persistence revision did not change since the last successful pass are skipped. The hash of the local event at the remote event count minus one must equal the manifest's recorded hash; a mismatch means the remote is ahead or the histories diverged, and that session is reported as such and not written. A directory without a readable manifest stops the pass instead of being overwritten. Segments and manifests go out in commits of at most `maxCommitBytes`, each commit atomic through the provider, and the revision cache is updated only after every commit of the pass succeeded. A `SYNC_REMOTE_CONFLICT` restarts the pass up to `conflictRetries` times. Concurrent `syncNow()` calls and timer passes share one pass.
 
 A pull lists the remote session directories and compares each manifest with the local log. A session absent locally is imported through the application's `sessionData` and `agents` services, so it is announced like a new session; without those services the import fails per session with `SYNC_IMPORT_UNAVAILABLE`. A local log that is a prefix of the remote one receives the missing events through persistence, and a session another process is writing is reported `busy` and retried on the next pull. A local log that is a prefix of the remote one in the other direction is `ahead` and left to the push. When the logs differ at the same position, the remote history is imported under the id `<id>-<first 8 characters of the writer's device id>` and both histories stay; a later pull finds that session and does nothing. Sessions with an inherited prefix, a header of another format version, or a manifest of another layout version are reported `unsupported`. Segments are checked against their recorded hash and sequence before anything is written, and a decompressed segment is limited to 256 MiB.
+
+API keys sync through one encrypted file, `credentials/bundle.json`. Only `api-key` records are included; grants, such as the GitHub token, stay on their device. The file holds a scrypt-derived key (32 MiB of memory) and an AES-256-GCM ciphertext, so the repository shows neither the keys nor their names. The passphrase is stored on each device as the credential record `session-sync/passphrase` in whatever store `ctx.credentials` uses; a reader refuses a bundle that asks for more than 128 MiB of key derivation. `credentials.sync()` stores keys the bundle has and the device lacks, never overwrites a local key, and uploads the union when it differs from the bundle, so for a key two devices hold with different values the last device to sync decides the shared value. A wrong passphrase leaves the bundle untouched. A key sync failure inside `sync()` appears in `status().lastError` and does not fail the session sync.
 
 The device id is a credential record `session-sync/device-id`, created on first use, so each installation names itself in manifests without a configured value.
 
@@ -77,6 +80,7 @@ This package changes no model request tokens or reusable prefixes.
 - **No lease** — there is no cross-device lock or takeover. Two devices that both continue a session diverge, and each receives the other's history as a separate session; the local diverged history is not uploaded under the fork id.
 - **Inherited sessions are not pulled** — forked sessions with an inherited prefix are reported `unsupported`.
 - **No workspace attachment** — an imported session is not added to a workspace.
+- **Keys sync only when stored as records** — API keys set through environment-variable references have no enumeration in the credential seam and are not synced; deletions of keys do not propagate; and no OS keychain backs the passphrase.
 - **Sessions upload unredacted** — events leave the device exactly as stored; the redaction and segment encryption toggles are not built.
 - **Preview is advisory** — `preview()` reports sizes at one moment, and nothing makes the first upload wait for the user to read it; the sign-in UI must call it before enabling `autoSync`.
 - **Sequential commits** — a pass commits one batch at a time, so a large backlog is slow.

@@ -44,7 +44,8 @@ kind: "package-reference"
 const plan = await ctx.sessionSync.preview()    // dry run: events, bytes, and commits an upload would send; stores nothing
 const report = await ctx.sessionSync.syncNow()  // joins a running pass; resolves with the per-session outcomes
 const pulled = await ctx.sessionSync.pullNow() // downloads sessions from the remote
-const both = await ctx.sessionSync.sync()       // pull, then push; the timer runs this
+const both = await ctx.sessionSync.sync()       // pull, push, then API keys when a passphrase is set; the timer runs this
+await ctx.sessionSync.credentials.setPassphrase('a passphrase')  // once per device; the first device chooses it
 ctx.sessionSync.status()                        // { deviceId, running, lastSuccess?, lastError? }
 ```
 
@@ -58,6 +59,8 @@ ctx.sessionSync.status()                        // { deviceId, running, lastSucc
 一次同步是无状态的：先刷新持久化，列出本地会话，再对每个会话读取远端清单作为游标。自上次成功同步以来持久化版本未变的会话会被跳过。远端事件数减一处的本地事件哈希必须等于清单记录的哈希；不一致说明远端领先或历史已分叉，该会话会如此报告且不写入。没有可读清单的目录会使同步停止，而不是被覆盖。分段与清单按每次不超过 `maxCommitBytes` 的提交发出，每次提交通过提供方保持原子，只有同步的所有提交都成功后才更新版本缓存。出现 `SYNC_REMOTE_CONFLICT` 时同步最多重新开始 `conflictRetries` 次。并发的 `syncNow()` 调用与定时器同步共用一次同步。
 
 拉取会列出远端的会话目录，并把每个清单与本地日志比较。本地不存在的会话通过应用的 `sessionData` 和 `agents` 服务导入，因此会像新会话一样被通知；没有这些服务时，该会话的导入以 `SYNC_IMPORT_UNAVAILABLE` 失败。本地日志是远端日志的前缀时，通过持久化追加缺失的事件；其他进程正在写入的会话报告为 `busy`，在下次拉取时重试。本地日志比远端更长且以远端为前缀时为 `ahead`，交给推送处理。当两份日志在同一位置不同时，远端历史会以 ID `<id>-<写入设备 ID 的前 8 个字符>` 导入，两份历史都保留；之后的拉取发现该会话后不再做任何事。带继承前缀的会话、会话头格式版本不同或清单布局版本不同的会话报告为 `unsupported`。在写入任何内容之前，会按记录的哈希和序号检查分段，解压后的分段限制为 256 MiB。
+
+API 密钥通过一个加密文件 `credentials/bundle.json` 同步。只包含 `api-key` 记录；授权记录（例如 GitHub 令牌）留在各自的设备上。文件使用由 scrypt 派生的密钥（32 MiB 内存）和 AES-256-GCM 密文，因此仓库中既看不到密钥也看不到其名称。口令作为凭据记录 `session-sync/passphrase` 保存在每台设备上 `ctx.credentials` 所用的存储中；读取方会拒绝要求超过 128 MiB 密钥派生的文件。`credentials.sync()` 会保存文件中有而本设备缺少的密钥，从不覆盖本地密钥，并在并集与文件不同时上传并集，因此两台设备持有同一密钥但值不同时，由最后同步的设备决定共享值。口令错误时文件保持不变。`sync()` 中的密钥同步失败会出现在 `status().lastError` 中，不会使会话同步失败。
 
 设备 ID 是凭据记录 `session-sync/device-id`，首次使用时创建，因此每个安装无需配置即可在清单中标明自己。
 
@@ -77,6 +80,7 @@ ctx.sessionSync.status()                        // { deviceId, running, lastSucc
 - **没有租约** — 没有跨设备的锁或接管。两台设备都继续同一会话时会分叉，各自把对方的历史作为单独的会话接收；本地已分叉的历史不会以分叉 ID 上传。
 - **不拉取继承会话** — 带继承前缀的 fork 会话报告为 `unsupported`。
 - **不附加到工作区** — 导入的会话不会被加入工作区。
+- **仅同步以记录形式保存的密钥** — 通过环境变量引用设置的 API 密钥在凭据接口中无法枚举，因此不会同步；密钥的删除不会传播；口令也没有操作系统钥匙串支持。
 - **会话未脱敏上传** — 事件按存储原样离开设备；脱敏与分段加密开关尚未实现。
 - **预览仅供参考** — `preview()` 只报告某一时刻的大小，并不会让首次上传等待用户阅读；登录界面必须在启用 `autoSync` 之前调用它。
 - **提交按顺序进行** — 一次同步每次只提交一批，积压很大时较慢。

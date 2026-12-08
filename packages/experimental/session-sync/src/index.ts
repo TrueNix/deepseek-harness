@@ -11,6 +11,8 @@ import type {} from '@deepseek-ai/dsh-session-data'
 import { HarnessError } from '@deepseek-ai/dsh-error'
 import z from '@deepseek-ai/schemastery'
 import { loadDeviceId, PLUGIN_NAME } from './device.ts'
+import { CredentialsSync } from './credentials-sync.ts'
+import type { CredentialsReport, CredentialsStatus } from './credentials-sync.ts'
 import { createSessionImporter } from './importer.ts'
 import { SessionPuller } from './pull.ts'
 import type { PullReport } from './pull.ts'
@@ -20,6 +22,8 @@ import type { PushReport } from './push.ts'
 export type { PushLimits, PushReport, SessionOutcome } from './push.ts'
 export type { PullOutcome, PullReport, SessionImporter } from './pull.ts'
 export { forkId } from './pull.ts'
+export { CredentialsSyncError } from './credentials-sync.ts'
+export type { CredentialsReport, CredentialsStatus, CredentialsSyncErrorCode } from './credentials-sync.ts'
 export { SyncRemoteConflictError } from './remote.ts'
 export type { RemoteFile, SyncRemote } from './remote.ts'
 export {
@@ -40,6 +44,16 @@ export interface SessionSyncStatus {
   readonly lastPull?: { readonly at: number; readonly report: PullReport }
   /** The newest failed pass; cleared by the next success. */
   readonly lastError?: { readonly at: number; readonly code: string; readonly message: string }
+}
+
+/** The result of {@link SessionSync.sync}. */
+export interface SyncReport {
+  /** What the pull did. */
+  readonly pull: PullReport
+  /** What the push did. */
+  readonly push: PushReport
+  /** What the API key sync did; absent while this device has no passphrase or the key sync failed (see `status().lastError`). */
+  readonly credentials?: CredentialsReport
 }
 
 /** The `sessionSync` service. */
@@ -65,7 +79,27 @@ export interface SessionSync {
    * @returns both reports.
    * @throws the failure of either pass; a failed pull skips the push.
    */
-  sync(signal?: AbortSignal): Promise<{ readonly pull: PullReport; readonly push: PushReport }>
+  sync(signal?: AbortSignal): Promise<SyncReport>
+  /** Encrypted API keys, shared through a passphrase the user chooses once per device. */
+  readonly credentials: {
+    /** @returns whether this device holds the passphrase. */
+    status(): Promise<CredentialsStatus>
+    /**
+     * Store the passphrase on this device after checking it opens the existing bundle. The first device chooses it.
+     * @param passphrase - at least 8 characters.
+     * @param signal - cancels the check.
+     * @throws CredentialsSyncError `SYNC_PASSPHRASE_REQUIRED` or `SYNC_PASSPHRASE_INVALID`.
+     */
+    setPassphrase(passphrase: string, signal?: AbortSignal): Promise<void>
+    /** Remove the passphrase from this device. */
+    clearPassphrase(): Promise<void>
+    /**
+     * Download missing API keys and upload this device's keys; existing local keys are never overwritten.
+     * @param signal - cancels the sync.
+     * @returns how many keys were stored here and uploaded.
+     */
+    sync(signal?: AbortSignal): Promise<CredentialsReport>
+  }
   /**
    * Plan a push pass without storing anything: how many events, bytes, and commits an upload would send. Does not join
    * or block a running pass, and a later pass uploads exactly what a preview reported, plus anything added since.
@@ -153,14 +187,22 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
   let lastPull: SessionSyncStatus['lastPull']
   let lastError: SessionSyncStatus['lastError']
 
-  const fail = (error: unknown): never => {
+  const record = (error: unknown): void => {
     lastError = {
       at: Date.now(),
       code: error instanceof HarnessError ? error.code : 'SYNC_FAILED',
       message: error instanceof Error ? error.message : String(error),
     }
+  }
+
+  const fail = (error: unknown): never => {
+    record(error)
     throw error
   }
+
+  const credentialsSync = new CredentialsSync({
+    credentials: ctx.credentials, remote: ctx.sessionSyncRemote, deviceId, now: () => Date.now(),
+  })
 
   const run = (signal?: AbortSignal): Promise<PushReport> => {
     pushing ??= pusher.pushOnce(signal ?? lifetime.signal).then(
@@ -186,15 +228,29 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     return pulling
   }
 
-  const sync = async (signal?: AbortSignal) => {
+  const sync = async (signal?: AbortSignal): Promise<SyncReport> => {
     const pulled = await pull(signal)
-    return { pull: pulled, push: await run(signal) }
+    const pushed = await run(signal)
+    if (!(await credentialsSync.status()).passphraseSet) return { pull: pulled, push: pushed }
+    try {
+      return { pull: pulled, push: pushed, credentials: await credentialsSync.sync(signal ?? lifetime.signal) }
+    } catch (error) {
+      // Sessions are already synced; a key sync failure, such as a wrong passphrase, is shown in the status.
+      record(error)
+      return { pull: pulled, push: pushed }
+    }
   }
 
   ctx.provide('sessionSync', {
     syncNow: signal => run(signal),
     pullNow: signal => pull(signal),
     sync,
+    credentials: {
+      status: () => credentialsSync.status(),
+      setPassphrase: (passphrase, signal) => credentialsSync.setPassphrase(passphrase, signal ?? lifetime.signal),
+      clearPassphrase: () => credentialsSync.clearPassphrase(),
+      sync: signal => credentialsSync.sync(signal ?? lifetime.signal),
+    },
     preview: signal => pusher.pushOnce(signal ?? lifetime.signal, true),
     status: () => ({
       deviceId, running: pushing !== undefined || pulling !== undefined,

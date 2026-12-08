@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import { brandString } from '@deepseek-ai/dsh-brand'
+import { credentialKey } from '@deepseek-ai/dsh-credentials'
 import LocalCredentialProvider from '@deepseek-ai/dsh-credentials-local'
 import type {} from '@deepseek-ai/dsh-command-feedback'
 import { SessionSeq } from '@deepseek-ai/dsh-session'
@@ -11,6 +12,7 @@ import * as SqliteSessionPersistence from '@deepseek-ai/dsh-session-persistence-
 import { expect, it, onTestFinished, vi } from 'vitest'
 import * as SessionSync from '../src/index.ts'
 import { SyncRemoteConflictError } from '../src/index.ts'
+import { sealBundle } from '../src/credentials-sync.ts'
 import { FakeRemote } from './fake-remote.ts'
 
 async function compose(config: SessionSync.Config = { autoSync: false }) {
@@ -159,4 +161,22 @@ it('skips the push when the pull fails', async () => {
   await expect(ctx.sessionSync.sync()).rejects.toThrow('offline')
   expect(ctx.sessionSync.status().lastError).toMatchObject({ code: 'SYNC_FAILED' })
   expect(remote.commits).toEqual([])
+})
+
+it('syncs API keys after the sessions once a passphrase is set, and shows a key sync failure without failing the pass', async () => {
+  const { ctx, remote } = await compose()
+  expect((await ctx.sessionSync.sync()).credentials).toBeUndefined()
+  await ctx.credentials.modifyRecord(credentialKey('llm-deepseek', 'default'), () => Promise.resolve({ kind: 'api-key', key: 'sk-a' }))
+  await ctx.sessionSync.credentials.setPassphrase('correct horse')
+  expect(await ctx.sessionSync.credentials.status()).toEqual({ passphraseSet: true })
+  expect((await ctx.sessionSync.sync()).credentials).toEqual({ applied: 0, uploaded: 1 })
+  expect(remote.files.has('credentials/bundle.json')).toBe(true)
+  expect(await ctx.sessionSync.credentials.sync()).toEqual({ applied: 0, uploaded: 0 })
+  // Another device re-encrypted the bundle under a different passphrase.
+  remote.files.set('credentials/bundle.json', await sealBundle([], 'other passphrase', 'device-x', 1))
+  const result = await ctx.sessionSync.sync()
+  expect(result.credentials).toBeUndefined()
+  expect(ctx.sessionSync.status().lastError).toMatchObject({ code: 'SYNC_PASSPHRASE_INVALID' })
+  await ctx.sessionSync.credentials.clearPassphrase()
+  expect(await ctx.sessionSync.credentials.status()).toEqual({ passphraseSet: false })
 })
