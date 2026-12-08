@@ -4728,6 +4728,16 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         parameters: [{ name: 'enabled', description: '`true` requires a finished `preview()` since the last sign-in change.' }],
         throws: ['RemoteError `sessionSync/preview-required` when enabling without a preview.'],
       },
+      {
+        signature: '@Remote async setPassphrase(passphrase: string, signal: AbortSignal): Promise<void>',
+        description: 'Store the passphrase that encrypts the API keys uploaded with the sessions. The first device to set one chooses it for all devices; a later device must enter the same one, which is checked against the uploaded bundle.',
+        parameters: [{ name: 'passphrase', description: 'at least eight characters; stored on this device only and never returned.' }, { name: 'signal', description: 'Client cancellation.' }],
+      },
+      {
+        signature: '@Remote async clearPassphrase(): Promise<void>',
+        description: 'Remove the passphrase from this device, which stops API key sync here; the uploaded bundle stays.',
+        parameters: [],
+      },
     ],
   },
   {
@@ -12257,7 +12267,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'SessionSyncView',
-    declaration: 'export interface SessionSyncView {\n    readonly signedIn: boolean;\n    readonly account?: {\n        readonly login: string;\n    };\n    readonly repo?: {\n        readonly name: string;\n        readonly url: string;\n    };\n    readonly deviceId: string;\n    readonly running: boolean;\n    readonly autoSync: boolean;\n    readonly lastSyncAt?: number;\n    readonly lastError?: SessionSyncProblem;\n    readonly login?: SessionSyncLogin;\n}',
+    declaration: 'export interface SessionSyncView {\n    readonly signedIn: boolean;\n    readonly account?: {\n        readonly login: string;\n    };\n    readonly repo?: {\n        readonly name: string;\n        readonly url: string;\n    };\n    readonly deviceId: string;\n    readonly running: boolean;\n    readonly autoSync: boolean;\n    readonly passphraseSet: boolean;\n    readonly lastSyncAt?: number;\n    readonly lastError?: SessionSyncProblem;\n    readonly login?: SessionSyncLogin;\n}',
   },
   {
     name: 'SessionTelemetryRecord',

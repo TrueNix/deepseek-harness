@@ -551,6 +551,17 @@ Sign-in and sync controls for the owner; no call reads from or submits to an Age
  * @throws RemoteError `sessionSync/preview-required` when enabling without a preview.
  */
 @Remote async setAutoSync(enabled: boolean): Promise<void>
+
+/**
+ * Store the passphrase that encrypts the API keys uploaded with the sessions. The first device to set one chooses it
+ * for all devices; a later device must enter the same one, which is checked against the uploaded bundle.
+ * @param passphrase - at least eight characters; stored on this device only and never returned.
+ * @param signal - Client cancellation.
+ */
+@Remote async setPassphrase(passphrase: string, signal: AbortSignal): Promise<void>
+
+/** Remove the passphrase from this device, which stops API key sync here; the uploaded bundle stays. */
+@Remote async clearPassphrase(): Promise<void>
 ```
 
 Source: [`packages/experimental/session-sync-remote/src/index.ts`](../../packages/experimental/session-sync-remote/src/index.ts)
