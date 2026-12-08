@@ -13,7 +13,7 @@ import type { SessionEvent, SessionHeader, SessionId } from '@deepseek-ai/dsh-se
 import { SESSION_FORMAT_VERSION } from '@deepseek-ai/dsh-session'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import z from 'zod'
-import { eventHash } from './canonical.ts'
+import { equivalentEvents, eventHash } from './canonical.ts'
 import { decodeManifest, decodeSegment, manifestPath, SESSIONS_ROOT } from './layout.ts'
 import type { ManifestSegment, SessionManifest } from './layout.ts'
 import type { SyncRemote } from './remote.ts'
@@ -200,14 +200,18 @@ export class SessionPuller {
       const count = await localCount(handle, snapshot)
       if (count >= manifest.eventCount) {
         const probe = await eventAt(manifest.eventCount - 1)
-        if (probe === undefined || eventHash(probe) !== manifest.headHash) return { kind: 'diverged' }
+        if (probe === undefined) return { kind: 'diverged' }
+        if (eventHash(probe) !== manifest.headHash) {
+          const [head] = await this.download(manifest, manifest.eventCount - 1, signal)
+          if (head === undefined || !equivalentEvents(probe, head)) return { kind: 'diverged' }
+        }
         return { kind: count === manifest.eventCount ? 'same' : 'ahead' }
       }
       if (count === 0) return { kind: 'behind', missing: await this.download(manifest, 0, signal) }
       // Behind the remote: the local log must be a prefix of it, so the event before the gap has to match.
       const [overlap, ...missing] = await this.download(manifest, count - 1, signal)
       const localTail = await eventAt(count - 1)
-      if (localTail === undefined || overlap === undefined || eventHash(localTail) !== eventHash(overlap)) return { kind: 'diverged' }
+      if (localTail === undefined || overlap === undefined || !equivalentEvents(localTail, overlap)) return { kind: 'diverged' }
       return { kind: 'behind', missing }
     } finally {
       await handle.close()

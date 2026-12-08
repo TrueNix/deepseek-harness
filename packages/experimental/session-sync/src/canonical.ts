@@ -42,3 +42,23 @@ export function sha256Hex(data: string | Uint8Array): string {
 export function eventHash(event: SessionEvent): string {
   return sha256Hex(canonicalJson(event))
 }
+
+/**
+ * Whether a session event is the resume marker a device appends each time it restores a session.
+ * @param event - the logical event.
+ * @returns true for `session/end-seed` without fork-inheritance data.
+ */
+export function isResumeMarker(event: SessionEvent): boolean {
+  return event.type === 'session/end-seed' && event.data.inherited !== true
+}
+
+/**
+ * Whether two events at the same position count as one history entry. Resume markers carry only a restore time,
+ * so two devices that each restored the session hold different markers where no content differs.
+ * @param a - one device's event.
+ * @param b - the other device's event.
+ * @returns true when the canonical hashes match or both events are resume markers.
+ */
+export function equivalentEvents(a: SessionEvent, b: SessionEvent): boolean {
+  return eventHash(a) === eventHash(b) || (isResumeMarker(a) && isResumeMarker(b))
+}

@@ -10,9 +10,11 @@
  */
 
 import type { SessionPersistence, SessionPersistenceSnapshot } from '@deepseek-ai/dsh-session-persistence'
-import { eventHash } from './canonical.ts'
+import type { SessionEvent } from '@deepseek-ai/dsh-session'
+import { equivalentEvents, eventHash } from './canonical.ts'
 import {
-  decodeManifest, encodeManifest, encodeSegment, manifestPath, segmentPath, SESSIONS_ROOT, SYNC_LAYOUT_VERSION, sessionDirectory,
+  decodeManifest, decodeSegment, encodeManifest, encodeSegment, manifestPath, segmentPath, SESSIONS_ROOT, SYNC_LAYOUT_VERSION,
+  sessionDirectory,
 } from './layout.ts'
 import type { SessionManifest } from './layout.ts'
 import { SyncRemoteConflictError } from './remote.ts'
@@ -146,6 +148,15 @@ export class SessionPusher {
     }
   }
 
+  /** Whether the remote head event differs from the local one only as two resume markers do. */
+  private async remoteHeadMatches(manifest: SessionManifest, local: SessionEvent, signal?: AbortSignal): Promise<boolean> {
+    const segment = manifest.segments.at(-1)
+    const bytes = segment === undefined ? undefined : await this.options.remote.read(segment.path, signal)
+    const events = segment === undefined || bytes === undefined ? [] : await decodeSegment(bytes, segment)
+    const head = events.at(-1)
+    return head !== undefined && equivalentEvents(local, head)
+  }
+
   private async plan(
     snapshot: SessionPersistenceSnapshot, directories: () => Promise<ReadonlySet<string>>, signal?: AbortSignal,
   ): Promise<SessionPlan> {
@@ -165,7 +176,9 @@ export class SessionPusher {
       if (manifest !== undefined && synced > 0) {
         const tail = (await handle.read(synced - 1, 1, readOptions)).events[0]
         if (tail === undefined) return { outcome: { id, status: 'behind' }, units: [] }
-        if (eventHash(tail) !== manifest.headHash) return { outcome: { id, status: 'diverged' }, units: [] }
+        if (eventHash(tail) !== manifest.headHash && !(await this.remoteHeadMatches(manifest, tail, signal))) {
+          return { outcome: { id, status: 'diverged' }, units: [] }
+        }
       }
       const units: Unit[] = []
       let next = synced

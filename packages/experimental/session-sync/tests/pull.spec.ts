@@ -68,9 +68,13 @@ async function device(remote: FakeRemote, name: string, options: { counts?: 'hid
       }
     },
   }
-  async function write(sessionName: string, from: number, to: number, text?: (seq: number) => string | undefined): Promise<void> {
+  async function write(
+    sessionName: string, from: number, to: number, text?: (seq: number) => string | undefined, markerTime?: number,
+  ): Promise<void> {
     const id = idOf(sessionName)
-    const events = Array.from({ length: to - from }, (_, index) => event(from + index, text?.(from + index)))
+    const events = Array.from({ length: to - from }, (_, index): SessionEvent => (from + index === 2 && markerTime !== undefined
+      ? { type: 'session/end-seed', seq: SessionSeq(2), time: markerTime, data: {} }
+      : event(from + index, text?.(from + index))))
     if (from === 0) {
       const header: SessionHeader = { version: 4, id, createdAt: 1, cwd: '/work', isSeeded: false }
       const handle = await real.create(header)
@@ -218,6 +222,29 @@ describe('SessionPuller', () => {
     expect(await b.count(target)).toBe(4)
     expect((await b.pull()).sessions).toEqual([{ id: 's1', status: 'forked', forkId: target, events: 0 }])
     expect(first.events).toBe(4)
+  })
+
+  it('does not fork when two devices differ only by the resume marker each appended on restore', async () => {
+    const remote = new FakeRemote()
+    const a = await device(remote, 'device-a')
+    await a.write('s1', 0, 3, undefined, 100)
+    await a.push()
+    const b = await device(remote, 'device-b')
+    await b.write('s1', 0, 5, undefined, 200)
+    expect((await b.pull()).sessions).toEqual([{ id: 's1', status: 'ahead' }])
+    await b.push()
+    expect((await a.pull()).sessions).toEqual([{ id: 's1', status: 'updated', events: 2 }])
+    expect(await a.count('s1')).toBe(5)
+  })
+
+  it('forks when only one side holds a resume marker', async () => {
+    const remote = new FakeRemote()
+    const a = await device(remote, 'device-a')
+    await a.write('s1', 0, 3)
+    await a.push()
+    const b = await device(remote, 'device-b')
+    await b.write('s1', 0, 4, undefined, 200)
+    expect((await b.pull()).sessions[0]).toMatchObject({ id: 's1', status: 'forked' })
   })
 
   it('forks when the local log is shorter but not a prefix of the remote', async () => {

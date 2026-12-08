@@ -35,9 +35,9 @@ async function fixture(overrides: Partial<PushLimits> = {}) {
     persistence: ctx.sessionPersistence, remote, deviceId, limits: { ...limits, ...overrides }, now: () => (clock += 1),
   })
   /** Create session `name` holding events `from` up to `to`, or add them to an existing one. */
-  async function write(name: string, from: number, to: number): Promise<SessionId> {
+  async function write(name: string, from: number, to: number, make: (seq: number) => SessionEvent = event): Promise<SessionId> {
     const id = brandString<SessionId>(name)
-    const events = Array.from({ length: to - from }, (_, index) => event(from + index))
+    const events = Array.from({ length: to - from }, (_, index) => make(from + index))
     if (from === 0) {
       const header: SessionHeader = { version: 4, id, createdAt: 1, isSeeded: false }
       const handle = await ctx.sessionPersistence.create(header)
@@ -169,6 +169,33 @@ describe('SessionPusher', () => {
     const report = await f.pusher().pushOnce()
     expect(report.sessions).toEqual([{ id: 's1', status: 'diverged' }])
     expect(f.remote.commits).toHaveLength(0)
+  })
+
+  it('treats resume markers written by two devices as the same history and uploads what follows', async () => {
+    const marker = (time: number) => (seq: number): SessionEvent => (seq === 2
+      ? { type: 'session/end-seed', seq: SessionSeq(seq), time, data: {} } : event(seq))
+    const a = await fixture()
+    await a.write('s1', 0, 3, marker(100))
+    await a.pusher('device-a').pushOnce()
+    const b = await fixture()
+    await b.write('s1', 0, 5, marker(200))
+    for (const [path, content] of a.remote.files) b.remote.files.set(path, content)
+    const report = await b.pusher('device-b').pushOnce()
+    expect(report.sessions).toEqual([{ id: 's1', status: 'pushed', events: 2 }])
+    expect(b.manifestOf('s1')).toMatchObject({ eventCount: 5, writer: 'device-b' })
+  })
+
+  it('still reports diverged when only one side holds a resume marker, or the remote segment is gone', async () => {
+    const marker = (seq: number): SessionEvent => (seq === 2 ? { type: 'session/end-seed', seq: SessionSeq(seq), time: 100, data: {} } : event(seq))
+    const a = await fixture()
+    await a.write('s1', 0, 3)
+    await a.pusher('device-a').pushOnce()
+    const b = await fixture()
+    await b.write('s1', 0, 4, marker)
+    for (const [path, content] of a.remote.files) b.remote.files.set(path, content)
+    expect((await b.pusher('device-b').pushOnce()).sessions).toEqual([{ id: 's1', status: 'diverged' }])
+    for (const path of [...b.remote.files.keys()].filter(name => name.endsWith('.zst'))) b.remote.files.delete(path)
+    expect((await b.pusher('device-b').pushOnce()).sessions).toEqual([{ id: 's1', status: 'diverged' }])
   })
 
   it('takes over a session another device wrote when this device holds the same history and more', async () => {
