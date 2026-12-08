@@ -82,6 +82,7 @@ const manifestSchema = z.object({
   headHash: z.string().regex(/^[0-9a-f]{64}$/u).nullable(),
   writer: z.string().min(1),
   updatedAt: z.number().int().nonnegative(),
+  lease: z.object({ device: z.string().min(1), at: z.number().int().nonnegative() }).optional(),
   segments: z.array(segmentSchema),
 })
 
@@ -106,6 +107,8 @@ export interface SessionManifest {
   readonly writer: string
   /** Epoch milliseconds of the last push. */
   readonly updatedAt: number
+  /** The device that last continued the session; it takes over automatically by pushing events or by `continueHere`. */
+  readonly lease?: { readonly device: string; readonly at: number } | undefined
   /** Segments in seq order, contiguous from 0. */
   readonly segments: readonly ManifestSegment[]
 }

@@ -14,6 +14,8 @@ import { loadDeviceId, PLUGIN_NAME } from './device.ts'
 import { CredentialsSync } from './credentials-sync.ts'
 import type { CredentialsReport, CredentialsStatus } from './credentials-sync.ts'
 import { createSessionImporter } from './importer.ts'
+import { ContinueHere } from './lease.ts'
+import type { ContinueOutcome, SessionHolder } from './lease.ts'
 import { SessionPuller } from './pull.ts'
 import type { PullReport } from './pull.ts'
 import { SessionPusher } from './push.ts'
@@ -22,6 +24,7 @@ import type { PushReport } from './push.ts'
 export type { PushLimits, PushReport, SessionOutcome } from './push.ts'
 export type { PullOutcome, PullReport, SessionImporter } from './pull.ts'
 export { forkId } from './pull.ts'
+export type { ContinueOutcome, SessionHolder } from './lease.ts'
 export { CredentialsSyncError } from './credentials-sync.ts'
 export type { CredentialsReport, CredentialsStatus, CredentialsSyncErrorCode } from './credentials-sync.ts'
 export { SyncRemoteConflictError } from './remote.ts'
@@ -80,6 +83,22 @@ export interface SessionSync {
    * @throws the failure of either pass; a failed pull skips the push.
    */
   sync(signal?: AbortSignal): Promise<SyncReport>
+  /**
+   * Continue a session on this device: take it over automatically, without asking, after bringing it level with the
+   * remote. If the local and remote histories differ, the remote one is imported as a separate session and the local one
+   * stays untouched.
+   * @param id - the session id.
+   * @param signal - cancels the takeover.
+   * @returns how the takeover ended.
+   * @throws the failure of the remote, for example a provider error.
+   */
+  continueHere(id: string, signal?: AbortSignal): Promise<ContinueOutcome>
+  /**
+   * List the device that holds each synced session.
+   * @param signal - cancels the listing.
+   * @returns one entry per readable remote session.
+   */
+  holders(signal?: AbortSignal): Promise<SessionHolder[]>
   /** Encrypted API keys, shared through a passphrase the user chooses once per device. */
   readonly credentials: {
     /** @returns whether this device holds the passphrase. */
@@ -181,6 +200,9 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
       signal: lifetime.signal,
     }),
   })
+  const lease = new ContinueHere({
+    puller, pusher, remote: ctx.sessionSyncRemote, deviceId, conflictRetries, now: () => Date.now(),
+  })
   let pushing: Promise<PushReport> | undefined
   let pulling: Promise<PullReport> | undefined
   let lastSuccess: SessionSyncStatus['lastSuccess']
@@ -245,6 +267,8 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     syncNow: signal => run(signal),
     pullNow: signal => pull(signal),
     sync,
+    continueHere: (id, signal) => lease.continueHere(id, signal ?? lifetime.signal),
+    holders: signal => lease.holders(signal ?? lifetime.signal),
     credentials: {
       status: () => credentialsSync.status(),
       setPassphrase: (passphrase, signal) => credentialsSync.setPassphrase(passphrase, signal ?? lifetime.signal),

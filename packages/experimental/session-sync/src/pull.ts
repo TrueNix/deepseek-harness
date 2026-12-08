@@ -111,17 +111,35 @@ export class SessionPuller {
     const outcomes: PullOutcome[] = []
     let events = 0
     for (const directory of await remote.listChildren(SESSIONS_ROOT, signal)) {
-      const id = safeDecode(directory)
-      try {
-        const outcome = await this.pullSession(id, local, signal)
-        outcomes.push(outcome)
-        if (outcome.status === 'imported' || outcome.status === 'updated' || outcome.status === 'forked') events += outcome.events
-      } catch (error) {
-        if (signal?.aborted === true) throw error
-        outcomes.push({ id, status: 'failed', message: error instanceof Error ? error.message : String(error) })
-      }
+      const outcome = await this.settle(safeDecode(directory), local, signal)
+      outcomes.push(outcome)
+      if (outcome.status === 'imported' || outcome.status === 'updated' || outcome.status === 'forked') events += outcome.events
     }
     return { sessions: outcomes, events }
+  }
+
+  /**
+   * Pull one session.
+   * @param id - the session id.
+   * @param signal - cancellation.
+   * @returns the outcome, which is `failed` for an error other than cancellation.
+   */
+  async pullOne(id: string, signal?: AbortSignal): Promise<PullOutcome> {
+    const snapshots = await this.options.persistence.list(signal === undefined ? undefined : { signal })
+    const local = new Map(snapshots.map(snapshot => [snapshot.header.id as string, snapshot]))
+    return await this.settle(id, local, signal)
+  }
+
+  /** Pull one session, turning every failure except cancellation into a `failed` outcome. */
+  private async settle(
+    id: string, local: ReadonlyMap<string, SessionPersistenceSnapshot>, signal?: AbortSignal,
+  ): Promise<PullOutcome> {
+    try {
+      return await this.pullSession(id, local, signal)
+    } catch (error) {
+      if (signal?.aborted === true) throw error
+      return { id, status: 'failed', message: error instanceof Error ? error.message : String(error) }
+    }
   }
 
   private async pullSession(
@@ -250,7 +268,7 @@ async function countEvents(handle: LogReader): Promise<number> {
 }
 
 /** Decode a directory name, keeping the name when it is not valid URI encoding. */
-function safeDecode(name: string): string {
+export function safeDecode(name: string): string {
   try {
     return decodeURIComponent(name)
   } catch (error) {

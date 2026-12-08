@@ -186,6 +186,7 @@ export class SessionPusher {
           headHash: eventHash(lastEvent),
           writer: deviceId,
           updatedAt: now(),
+          lease: { device: deviceId, at: now() },
           segments: [...(manifest?.segments ?? []), { first, last, path, bytes: encoded.content.length, sha256: encoded.sha256 }],
         }
         units.push({

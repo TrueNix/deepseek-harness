@@ -180,3 +180,24 @@ it('syncs API keys after the sessions once a passphrase is set, and shows a key 
   await ctx.sessionSync.credentials.clearPassphrase()
   expect(await ctx.sessionSync.credentials.status()).toEqual({ passphraseSet: false })
 })
+
+it('takes a session over and lists who holds it', async () => {
+  const { ctx } = await compose()
+  await ctx.sessionSync.syncNow()
+  const holders = await ctx.sessionSync.holders()
+  expect(holders).toEqual([{ id: 's1', holder: ctx.sessionSync.status().deviceId, heldHere: true, at: expect.any(Number) as unknown }])
+  expect(await ctx.sessionSync.continueHere('s1')).toEqual({ status: 'held' })
+  const controller = new AbortController()
+  expect(await ctx.sessionSync.holders(controller.signal)).toHaveLength(1)
+  expect(await ctx.sessionSync.continueHere('s1', controller.signal)).toEqual({ status: 'held' })
+})
+
+it('takes over a session another device continued last', async () => {
+  const { ctx, remote } = await compose()
+  await ctx.sessionSync.syncNow()
+  const path = 'sessions/s1/manifest.json'
+  const manifest = JSON.parse(Buffer.from(remote.files.get(path) as Uint8Array).toString('utf8')) as { lease: { device: string; at: number } }
+  manifest.lease = { device: 'device-other', at: 5 }
+  remote.files.set(path, Buffer.from(JSON.stringify(manifest)))
+  expect(await ctx.sessionSync.continueHere('s1')).toEqual({ status: 'taken', previousHolder: 'device-other' })
+})
