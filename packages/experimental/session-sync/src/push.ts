@@ -11,12 +11,12 @@
 
 import type { SessionPersistence, SessionPersistenceSnapshot } from '@deepseek-ai/dsh-session-persistence'
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
-import { equivalentEvents, eventHash } from './canonical.ts'
+import { equivalentEvents, eventHash, isResumeMarker } from './canonical.ts'
 import {
   decodeManifest, decodeSegment, encodeManifest, encodeSegment, manifestPath, segmentPath, SESSIONS_ROOT, SYNC_LAYOUT_VERSION,
   sessionDirectory,
 } from './layout.ts'
-import type { SessionManifest } from './layout.ts'
+import type { ManifestSegment, SessionManifest } from './layout.ts'
 import { SyncRemoteConflictError } from './remote.ts'
 import type { RemoteFile, SyncRemote } from './remote.ts'
 
@@ -65,6 +65,9 @@ export interface PusherOptions {
   /** Clock for manifest timestamps. */
   readonly now: () => number
 }
+
+/** An open local session. */
+type SessionHandle = Awaited<ReturnType<SessionPersistence['open']>>
 
 /** One segment with the manifest that includes it. */
 interface Unit {
@@ -157,6 +160,50 @@ export class SessionPusher {
     return head !== undefined && equivalentEvents(local, head)
   }
 
+  /**
+   * Prepare to replace a remote tail that consists only of resume markers: the remote then holds nothing this device
+   * lacks, so the local events take its place. Needs the local log to match the remote one just before that tail.
+   * @returns the manifest cut back to before the tail and the segment that cut shortens, or undefined when the remote
+   *   tail holds other events or the histories differ before it.
+   */
+  private async rewind(
+    id: string, manifest: SessionManifest, handle: SessionHandle, signal?: AbortSignal,
+  ): Promise<{ readonly manifest: SessionManifest; readonly units: readonly Unit[] } | undefined> {
+    const kept: ManifestSegment[] = []
+    let anchor: SessionEvent | undefined
+    let cut: { segment: ManifestSegment; events: SessionEvent[] } | undefined
+    for (let index = manifest.segments.length - 1; index >= 0 && anchor === undefined; index -= 1) {
+      const segment = manifest.segments[index] as ManifestSegment
+      const bytes = await this.options.remote.read(segment.path, signal)
+      if (bytes === undefined) return undefined
+      const events = await decodeSegment(bytes, segment)
+      const lastContent = events.findLastIndex(event => !isResumeMarker(event))
+      if (lastContent === -1) continue
+      anchor = events[lastContent]
+      if (lastContent < events.length - 1) cut = { segment, events: events.slice(0, lastContent + 1) }
+      kept.push(...manifest.segments.slice(0, cut === undefined ? index + 1 : index))
+    }
+    if (anchor === undefined || anchor.seq + 1 >= manifest.eventCount) return undefined
+    const local = (await handle.read(anchor.seq, 1, signal === undefined ? undefined : { signal })).events
+    if (!local.some(event => eventHash(event) === eventHash(anchor))) return undefined
+    const base = {
+      ...manifest, eventCount: anchor.seq + 1, headHash: eventHash(anchor), writer: this.options.deviceId, segments: kept,
+    }
+    if (cut === undefined) return { manifest: base, units: [] }
+    const encoded = await encodeSegment(cut.events)
+    const path = segmentPath(id, cut.segment.first, anchor.seq)
+    const shortened: ManifestSegment = {
+      first: cut.segment.first, last: anchor.seq, path, bytes: encoded.content.length, sha256: encoded.sha256,
+    }
+    const rewound: SessionManifest = { ...base, segments: [...kept, shortened] }
+    return {
+      manifest: rewound,
+      units: [{
+        id, segment: { path, content: encoded.content }, manifest: rewound, bytes: encoded.content.length + encodeManifest(rewound).length,
+      }],
+    }
+  }
+
   private async plan(
     snapshot: SessionPersistenceSnapshot, directories: () => Promise<ReadonlySet<string>>, signal?: AbortSignal,
   ): Promise<SessionPlan> {
@@ -172,15 +219,26 @@ export class SessionPusher {
     }
     const handle = await persistence.open(id, 'read', readOptions)
     try {
-      const synced = manifest?.eventCount ?? 0
+      let synced = manifest?.eventCount ?? 0
+      const units: Unit[] = []
       if (manifest !== undefined && synced > 0) {
         const tail = (await handle.read(synced - 1, 1, readOptions)).events[0]
         if (tail === undefined) return { outcome: { id, status: 'behind' }, units: [] }
         if (eventHash(tail) !== manifest.headHash && !(await this.remoteHeadMatches(manifest, tail, signal))) {
-          return { outcome: { id, status: 'diverged' }, units: [] }
+          const rewound = await this.rewind(id, manifest, handle, signal)
+          if (rewound === undefined) return { outcome: { id, status: 'diverged' }, units: [] }
+          manifest = rewound.manifest
+          synced = manifest.eventCount
+          units.push(...rewound.units)
         }
       }
-      const units: Unit[] = []
+      if (manifest !== undefined && units.length === 0) {
+        // Resume markers alone say nothing another device lacks, and uploading them would only collide with its own.
+        const pending = (await handle.read(synced, limits.maxSegmentEvents, readOptions)).events
+        if (pending.length < limits.maxSegmentEvents && pending.every(isResumeMarker)) {
+          return { outcome: { id, status: 'unchanged' }, units }
+        }
+      }
       let next = synced
       for (;;) {
         const { events } = await handle.read(next, limits.maxSegmentEvents, readOptions)
@@ -207,9 +265,7 @@ export class SessionPusher {
         })
         next = last + 1
       }
-      return units.length === 0
-        ? { outcome: { id, status: 'unchanged' }, units }
-        : { outcome: { id, status: 'pushed', events: next - synced }, units }
+      return { outcome: { id, status: 'pushed', events: next - synced }, units }
     } finally {
       await handle.close()
     }

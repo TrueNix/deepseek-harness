@@ -198,6 +198,67 @@ describe('SessionPusher', () => {
     expect((await b.pusher('device-b').pushOnce()).sessions).toEqual([{ id: 's1', status: 'diverged' }])
   })
 
+  describe('resume markers at the end of a history', () => {
+    const marker = (time: number) => (seq: number): SessionEvent => ({ type: 'session/end-seed', seq: SessionSeq(seq), time, data: {} })
+    const withMarkerAt = (at: number, time = 100) => (seq: number): SessionEvent => (seq === at ? marker(time)(seq) : event(seq))
+
+    it('does not upload a tail that holds only resume markers', async () => {
+      const f = await fixture()
+      await f.write('s1', 0, 3)
+      await f.pusher().pushOnce()
+      await f.write('s1', 3, 5, marker(100))
+      const report = await f.pusher().pushOnce()
+      expect(report.sessions).toEqual([{ id: 's1', status: 'unchanged' }])
+      expect(f.remote.commits).toHaveLength(1)
+    })
+
+    it('replaces a remote tail of markers, shortening the segment that holds it', async () => {
+      const a = await fixture()
+      await a.write('s1', 0, 4, withMarkerAt(3))
+      await a.pusher('device-a').pushOnce()
+      const b = await fixture()
+      await b.write('s1', 0, 7)
+      for (const [path, content] of a.remote.files) b.remote.files.set(path, content)
+      const report = await b.pusher('device-b').pushOnce(new AbortController().signal)
+      expect(report.sessions).toEqual([{ id: 's1', status: 'pushed', events: 4 }])
+      const manifest = b.manifestOf('s1')
+      expect(manifest).toMatchObject({ eventCount: 7, writer: 'device-b', headHash: eventHash(event(6)) })
+      expect(manifest?.segments.map(({ first, last }) => [first, last])).toEqual([[0, 2], [3, 6]])
+    })
+
+    it('replaces a remote tail of markers that sit in their own segments', async () => {
+      const a = await fixture({ maxSegmentEvents: 3 })
+      await a.write('s1', 0, 5, seq => (seq >= 3 ? marker(100 + seq)(seq) : event(seq)))
+      await a.pusher('device-a').pushOnce()
+      expect(a.manifestOf('s1')?.segments).toHaveLength(2)
+      const b = await fixture()
+      await b.write('s1', 0, 6)
+      for (const [path, content] of a.remote.files) b.remote.files.set(path, content)
+      expect((await b.pusher('device-b').pushOnce()).sessions).toEqual([{ id: 's1', status: 'pushed', events: 3 }])
+      expect(b.manifestOf('s1')?.segments.map(({ first, last }) => [first, last])).toEqual([[0, 2], [3, 5]])
+    })
+
+    it('reports diverged when the local history differs from the remote before its marker tail', async () => {
+      const a = await fixture()
+      await a.write('s1', 0, 4, withMarkerAt(3))
+      await a.pusher('device-a').pushOnce()
+      const b = await fixture()
+      await b.write('s1', 0, 6, seq => (seq === 2 ? { ...event(2), data: { text: 'other' } } : event(seq)))
+      for (const [path, content] of a.remote.files) b.remote.files.set(path, content)
+      expect((await b.pusher('device-b').pushOnce()).sessions).toEqual([{ id: 's1', status: 'diverged' }])
+    })
+
+    it('reports diverged when the remote holds nothing but markers', async () => {
+      const a = await fixture()
+      await a.write('s1', 0, 2, marker(100))
+      await a.pusher('device-a').pushOnce()
+      const b = await fixture()
+      await b.write('s1', 0, 4)
+      for (const [path, content] of a.remote.files) b.remote.files.set(path, content)
+      expect((await b.pusher('device-b').pushOnce()).sessions).toEqual([{ id: 's1', status: 'diverged' }])
+    })
+  })
+
   it('takes over a session another device wrote when this device holds the same history and more', async () => {
     const f = await fixture()
     await f.write('s1', 0, 2)
