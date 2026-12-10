@@ -15,6 +15,7 @@ export class RecordCredentials extends CredentialProvider {
   override set(): never { throw new Error('Reference writes are outside this fixture') }
   override unset(): never { throw new Error('Reference removal is outside this fixture') }
   override describeRecord(): never { throw new Error('Record description is outside this fixture') }
+  override listRefs(): never { throw new Error('Reference enumeration is outside this fixture') }
   override listRecords(): never { throw new Error('Record enumeration is outside this fixture') }
   record: CredentialRecord | undefined
   discardWrites = false

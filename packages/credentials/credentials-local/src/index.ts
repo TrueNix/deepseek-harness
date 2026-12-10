@@ -656,6 +656,10 @@ export class LocalCredentialProvider extends CredentialProvider {
     return Promise.resolve({ configured: false, writable: true })
   }
 
+  override listRefs(): Promise<readonly CredentialRef[]> {
+    return Promise.resolve([...this.values.keys()].map(credentialRef))
+  }
+
   override async set(ref: CredentialRef, value: string): Promise<void> {
     if (value.length === 0) {
       throw new Error(`credentials-local: an empty value cannot be stored for "${ref}"; use unset`)

@@ -997,6 +997,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         parameters: [{ name: 'ref', description: 'the reference to remove.' }],
       },
       {
+        signature: 'abstract listRefs(): Promise<readonly CredentialRef[]>',
+        description: 'Enumerate the references whose value this provider stores itself, so a sync can carry them to another device. References answered only by an ambient fallback (environment, dotenv) are not listed.',
+        parameters: [],
+        returns: 'the stored references, values excluded.',
+      },
+      {
         signature: 'abstract readRecord(key: CredentialKey): Promise<CredentialRecord | undefined>',
         description: 'Read one stored record. The value is returned as its owner wrote it; a GrantRecord payload is not interpreted on the way out.',
         parameters: [{ name: 'key', description: 'the record to read.' }],

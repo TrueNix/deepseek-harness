@@ -85,6 +85,14 @@ describe('layering and reads', () => {
     expect(await ctx.credentials.resolve(KEY)).toEqual({ value, source: 'file' })
   })
 
+  it('lists the stored references and not the ambient ones', async () => {
+    const dir = await tempDir()
+    const ctx = await boot({ path: join(dir, '.credentials.yaml'), watch: false })
+    expect(await ctx.credentials.listRefs()).toEqual([])
+    await ctx.credentials.set(KEY, 'secret')
+    expect(await ctx.credentials.listRefs()).toEqual([KEY])
+  })
+
   it('treats an absent file as an empty writable store', async () => {
     const dir = await tempDir()
     const ctx = await boot({ path: join(dir, '.credentials.yaml'), watch: false })

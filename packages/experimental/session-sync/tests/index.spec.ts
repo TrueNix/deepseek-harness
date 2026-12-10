@@ -173,7 +173,7 @@ it('syncs API keys after the sessions once a passphrase is set, and shows a key 
   expect(remote.files.has('credentials/bundle.json')).toBe(true)
   expect(await ctx.sessionSync.credentials.sync()).toEqual({ applied: 0, uploaded: 0 })
   // Another device re-encrypted the bundle under a different passphrase.
-  remote.files.set('credentials/bundle.json', await sealBundle([], 'other passphrase', 'device-x', 1))
+  remote.files.set('credentials/bundle.json', await sealBundle({ records: [], refs: [] }, 'other passphrase', 'device-x', 1))
   const result = await ctx.sessionSync.sync()
   expect(result.credentials).toBeUndefined()
   expect(ctx.sessionSync.status().lastError).toMatchObject({ code: 'SYNC_PASSPHRASE_INVALID' })

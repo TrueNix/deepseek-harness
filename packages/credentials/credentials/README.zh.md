@@ -75,6 +75,7 @@ declare const ctx: Context
 const key = credentialKey('llm-pi-ai', 'openai-codex')   // <owner>/<id>, branded
 const hit = await ctx.credentials.readRecord(key)        // CredentialRecord | undefined
 await ctx.credentials.describeRecord(key)                // { configured, kind?, writable } — never the value
+await ctx.credentials.listRefs()                         // stored reference names — never values
 await ctx.credentials.listRecords()                      // [{ key, kind }] — never values
 await ctx.credentials.modifyRecord(key, async () => ({ kind: 'grant', payload: { token: '…' } }))
 await ctx.credentials.deleteRecord(key)                  // no-op when absent

@@ -117,6 +117,7 @@ class MemoryCredentials extends CredentialProvider {
 
   readRecord(): Promise<CredentialRecord | undefined> { return Promise.resolve(undefined) }
   describeRecord(): Promise<CredentialRecordInfo> { return Promise.resolve({ configured: false, writable: false } as CredentialRecordInfo) }
+  listRefs(): Promise<readonly CredentialRef[]> { return Promise.resolve([...this.values.keys()] as CredentialRef[]) }
   listRecords(): Promise<readonly CredentialRecordEntry[]> { return Promise.resolve([]) }
   modifyRecord(
     _key: CredentialKey,

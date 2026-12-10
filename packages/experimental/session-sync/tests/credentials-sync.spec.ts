@@ -2,7 +2,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
-import { credentialKey } from '@deepseek-ai/dsh-credentials'
+import { credentialKey, credentialRef } from '@deepseek-ai/dsh-credentials'
 import type { CredentialProvider } from '@deepseek-ai/dsh-credentials'
 import LocalCredentialProvider from '@deepseek-ai/dsh-credentials-local'
 import { describe, expect, it, onTestFinished } from 'vitest'
@@ -30,14 +30,14 @@ const store = (credentials: CredentialProvider, key: typeof deepseek, value: str
 
 describe('bundle encryption', () => {
   it('opens only with the passphrase and never shows the keys in the file', async () => {
-    const bytes = await sealBundle([{ key: 'llm-deepseek/default', apiKey: 'sk-secret', env: { A: 'b' } }], 'correct horse', 'dev', 5)
+    const bytes = await sealBundle({ records: [{ key: 'llm-deepseek/default', apiKey: 'sk-secret', env: { A: 'b' } }], refs: [] }, 'correct horse', 'dev', 5)
     expect(Buffer.from(bytes).toString('utf8')).not.toContain('sk-secret')
-    expect(await openBundle(bytes, 'correct horse')).toEqual([{ key: 'llm-deepseek/default', apiKey: 'sk-secret', env: { A: 'b' } }])
+    expect(await openBundle(bytes, 'correct horse')).toEqual({ records: [{ key: 'llm-deepseek/default', apiKey: 'sk-secret', env: { A: 'b' } }], refs: [] })
     await expect(openBundle(bytes, 'wrong passphrase')).rejects.toMatchObject({ code: 'SYNC_PASSPHRASE_INVALID' })
   })
 
   it('refuses a file that is not a bundle, uses another version, or demands excessive key derivation', async () => {
-    const bytes = await sealBundle([], 'correct horse', 'dev', 5)
+    const bytes = await sealBundle({ records: [], refs: [] }, 'correct horse', 'dev', 5)
     const edit = (change: (bundle: Record<string, unknown>) => void): Uint8Array => {
       const bundle = JSON.parse(Buffer.from(bytes).toString('utf8')) as Record<string, unknown>
       change(bundle)
@@ -47,7 +47,7 @@ describe('bundle encryption', () => {
     await expect(openBundle(edit((bundle) => { bundle.version = 2 }), 'x')).rejects.toMatchObject({ code: 'SYNC_CREDENTIALS_UNREADABLE' })
     await expect(openBundle(edit((bundle) => { bundle.kdf = { ...(bundle.kdf as object), N: 2 ** 25 } }), 'x'))
       .rejects.toMatchObject({ code: 'SYNC_CREDENTIALS_UNREADABLE' })
-    await expect(openBundle(bytes, 'correct horse')).resolves.toEqual([])
+    await expect(openBundle(bytes, 'correct horse')).resolves.toEqual({ records: [], refs: [] })
   })
 
   it('refuses decrypted content that is not a record list', async () => {
@@ -125,13 +125,13 @@ describe('CredentialsSync', () => {
 
   it('refuses a bundle holding an invalid key and keeps a key that appeared during the sync', async () => {
     const remote = new FakeRemote()
-    remote.files.set(CREDENTIALS_PATH, await sealBundle([{ key: 'Bad Key', apiKey: 'x' }], 'correct horse', 'dev', 1))
+    remote.files.set(CREDENTIALS_PATH, await sealBundle({ records: [{ key: 'Bad Key', apiKey: 'x' }], refs: [] }, 'correct horse', 'dev', 1))
     const a = await device(remote, 'device-a')
     await a.sync.setPassphrase('correct horse')
     await expect(a.sync.sync()).rejects.toMatchObject({ code: 'SYNC_CREDENTIALS_UNREADABLE' })
 
     const racing = new FakeRemote()
-    racing.files.set(CREDENTIALS_PATH, await sealBundle([{ key: 'llm-deepseek/default', apiKey: 'sk-bundle' }], 'correct horse', 'dev', 1))
+    racing.files.set(CREDENTIALS_PATH, await sealBundle({ records: [{ key: 'llm-deepseek/default', apiKey: 'sk-bundle' }], refs: [] }, 'correct horse', 'dev', 1))
     const b = await device(racing, 'device-b')
     await b.sync.setPassphrase('correct horse')
     const ghost = credentialKey('llm-ghost', 'default')
@@ -163,5 +163,59 @@ describe('CredentialsSync', () => {
     expect(await b.sync.sync()).toEqual({ applied: 3, uploaded: 0 })
     expect(await b.credentials.readRecord(deepseek)).toEqual({ kind: 'api-key', key: 'sk-only' })
     expect(await b.credentials.readRecord(other)).toEqual({ kind: 'api-key', env: { AWS_PROFILE: 'p' } })
+  })
+  it('carries stored references, such as a custom provider key, and never overwrites a local one', async () => {
+    const remote = new FakeRemote()
+    const a = await device(remote, 'device-a')
+    await a.credentials.set(credentialRef('ACME_API_KEY'), 'sk-acme')
+    await a.credentials.set(credentialRef('SHARED_KEY'), 'sk-from-a')
+    await a.sync.setPassphrase('correct horse')
+    expect(await a.sync.sync()).toEqual({ applied: 0, uploaded: 2 })
+    expect(Buffer.from(remote.files.get(CREDENTIALS_PATH) as Uint8Array).toString('utf8')).not.toContain('sk-acme')
+
+    const b = await device(remote, 'device-b')
+    await b.credentials.set(credentialRef('SHARED_KEY'), 'sk-own')
+    await b.sync.setPassphrase('correct horse')
+    expect(await b.sync.sync()).toEqual({ applied: 1, uploaded: 2 })
+    expect((await b.credentials.resolve(credentialRef('ACME_API_KEY')))?.value).toBe('sk-acme')
+    expect((await b.credentials.resolve(credentialRef('SHARED_KEY')))?.value).toBe('sk-own')
+  })
+
+  it('refuses a bundle holding an invalid reference name and keeps a reference that appeared during the sync', async () => {
+    const remote = new FakeRemote()
+    remote.files.set(CREDENTIALS_PATH, await sealBundle({ records: [], refs: [{ name: 'bad name', value: 'x' }] }, 'correct horse', 'dev', 1))
+    const a = await device(remote, 'device-a')
+    await a.sync.setPassphrase('correct horse')
+    await expect(a.sync.sync()).rejects.toMatchObject({ code: 'SYNC_CREDENTIALS_UNREADABLE' })
+
+    const racing = new FakeRemote()
+    racing.files.set(CREDENTIALS_PATH, await sealBundle({ records: [], refs: [{ name: 'ACME_API_KEY', value: 'sk-bundle' }] }, 'correct horse', 'dev', 1))
+    const b = await device(racing, 'device-b')
+    await b.sync.setPassphrase('correct horse')
+    const listed = b.credentials.listRefs.bind(b.credentials)
+    let calls = 0
+    const wrapped = Object.create(b.credentials, {
+      listRefs: {
+        value: async () => {
+          calls += 1
+          // Empty on the first listing, then a key appears before the bundle's copy is stored.
+          if (calls === 1) return []
+          if (calls === 2) await b.credentials.set(credentialRef('ACME_API_KEY'), 'sk-appeared')
+          return listed()
+        },
+      },
+    }) as CredentialProvider
+    const sync = new CredentialsSync({ credentials: wrapped, remote: racing, deviceId: 'device-b', now: () => 7 })
+    await sync.sync()
+    expect((await b.credentials.resolve(credentialRef('ACME_API_KEY')))?.value).toBe('sk-appeared')
+  })
+  it('skips a listed reference that no longer resolves', async () => {
+    const remote = new FakeRemote()
+    const a = await device(remote, 'device-a')
+    await a.credentials.set(credentialRef('GONE_KEY'), 'sk-gone')
+    await a.sync.setPassphrase('correct horse')
+    const wrapped = Object.create(a.credentials, { resolve: { value: () => Promise.resolve(undefined) } }) as CredentialProvider
+    const sync = new CredentialsSync({ credentials: wrapped, remote, deviceId: 'device-a', now: () => 7 })
+    expect(await sync.sync()).toEqual({ applied: 0, uploaded: 0 })
   })
 })

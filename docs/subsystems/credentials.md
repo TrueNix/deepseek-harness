@@ -173,6 +173,14 @@ abstract set(ref: CredentialRef, value: string): Promise<void>
 abstract unset(ref: CredentialRef): Promise<void>
 
 /**
+ * Enumerate the references whose value this provider stores itself, so a
+ * sync can carry them to another device. References answered only by an
+ * ambient fallback (environment, dotenv) are not listed.
+ * @returns the stored references, values excluded.
+ */
+abstract listRefs(): Promise<readonly CredentialRef[]>
+
+/**
  * Read one stored record. The value is returned as its owner wrote it; a
  * {@link GrantRecord} payload is not interpreted on the way out.
  * @param key - the record to read.

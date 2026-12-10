@@ -19,6 +19,7 @@ export class TestCredentials extends CredentialProvider {
   unset(): Promise<void> { throw new Error('unexpected credential removal') }
   readRecord(): Promise<CredentialRecord | undefined> { throw new Error('unexpected record read') }
   describeRecord(): Promise<CredentialRecordInfo> { throw new Error('unexpected record description') }
+  listRefs(): Promise<readonly CredentialRef[]> { throw new Error('unexpected reference listing') }
   listRecords(): Promise<readonly CredentialRecordEntry[]> { throw new Error('unexpected record listing') }
   modifyRecord(): Promise<CredentialRecord | undefined> { throw new Error('unexpected record write') }
   deleteRecord(): Promise<void> { throw new Error('unexpected record removal') }
